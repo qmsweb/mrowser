@@ -4,7 +4,7 @@
     android:layout_height="match_parent"
     android:background="@color/surface">
 
-    <net.mrowser.web.CursorLayout
+    <com.madar.browser.web.CursorLayout
         android:id="@+id/cursorLayout"
         android:layout_width="match_parent"
         android:layout_height="match_parent">
@@ -160,7 +160,7 @@
                 android:contentDescription="@string/history" />
 
             <!-- Draws a thin progress ring around its icon while anything downloads. -->
-            <net.mrowser.download.DownloadsButton
+            <com.madar.browser.download.DownloadsButton
                 android:id="@+id/downloadsButton"
                 style="@style/Widget.Mrowser.BarIcon"
                 android:nextFocusUp="@id/downloadsButton"
@@ -245,34 +245,34 @@
                 android:textSize="17sp"
                 android:visibility="gone" />
         </LinearLayout>
-    </net.mrowser.web.CursorLayout>
+    </com.madar.browser.web.CursorLayout>
 
     <!-- Why a page didn't load. Outside CursorLayout, whose dispatchKeyEvent would take the
          D-pad; over the page and under the overlays (it ranks below them in OverlayFocus). -->
-    <net.mrowser.web.PageErrorView
+    <com.madar.browser.web.PageErrorView
         android:id="@+id/pageErrorView"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:visibility="gone" />
 
-    <net.mrowser.home.HomeView
+    <com.madar.browser.home.HomeView
         android:id="@+id/homeView"
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
-    <net.mrowser.home.HistoryView
+    <com.madar.browser.home.HistoryView
         android:id="@+id/historyView"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:visibility="gone" />
 
-    <net.mrowser.download.DownloadsView
+    <com.madar.browser.download.DownloadsView
         android:id="@+id/downloadsView"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:visibility="gone" />
 
-    <net.mrowser.home.SettingsView
+    <com.madar.browser.home.SettingsView
         android:id="@+id/settingsView"
         android:layout_width="match_parent"
         android:layout_height="match_parent"

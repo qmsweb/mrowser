@@ -13,11 +13,11 @@ val keystoreProps = Properties().apply {
 }
 
 android {
-    namespace = "net.mrowser"
+    namespace = "com.madar.browser"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "net.mrowser"
+        applicationId = "com.madar.browser"
         minSdk = 23
         targetSdk = 34
         versionCode = 10

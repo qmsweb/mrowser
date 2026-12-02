@@ -43,6 +43,21 @@ class CursorLayout @JvmOverloads constructor(
     var playChip: android.view.View? = null
     var onChipClick: () -> Unit = {}
 
+    /** Paint state only: a hidden cursor still moves and taps, it is just not drawn. */
+    private var cursorHidden = false
+
+    fun hideCursor() {
+        if (cursorHidden) return
+        cursorHidden = true
+        invalidate()
+    }
+
+    fun showCursor() {
+        if (!cursorHidden) return
+        cursorHidden = false
+        invalidate()
+    }
+
     /** The download progress chip; OK over it opens the Downloads page. */
     var downloadChip: android.view.View? = null
     var onDownloadChipClick: () -> Unit = {}
@@ -99,6 +114,9 @@ class CursorLayout @JvmOverloads constructor(
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // A hidden cursor is only a paint state: the first remote press brings it back so the
+        // user can always see where the pointer is before the press takes effect.
+        if (cursorHidden && event.action == KeyEvent.ACTION_DOWN) showCursor()
         if (event.keyCode == KeyEvent.KEYCODE_BACK) return handleBackKey(event)
         if (event.keyCode == KeyEvent.KEYCODE_MENU) {
             if (event.action == KeyEvent.ACTION_UP) {
@@ -213,7 +231,7 @@ class CursorLayout @JvmOverloads constructor(
 
     override fun dispatchDraw(canvas: Canvas) {
         super.dispatchDraw(canvas)
-        if (cursor.mode == CursorController.Mode.CURSOR) {
+        if (!cursorHidden && cursor.mode == CursorController.Mode.CURSOR) {
             val r = 10f * density
             canvas.drawCircle(cursor.x, cursor.y, r, dotPaint)
             canvas.drawCircle(cursor.x, cursor.y, r, outlinePaint)

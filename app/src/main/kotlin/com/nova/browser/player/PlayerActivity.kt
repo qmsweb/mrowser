@@ -11,9 +11,11 @@ import android.text.Spanned
 import android.text.style.ForegroundColorSpan
 import android.text.style.TypefaceSpan
 import android.util.Log
+import android.view.LayoutInflater
 import android.view.View
 import android.view.WindowManager
 import android.webkit.CookieManager
+import android.widget.Button
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.annotation.OptIn
@@ -27,6 +29,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -40,7 +43,9 @@ import com.nova.browser.data.SettingsRepository
 import com.nova.browser.stream.MediaMimeType
 import com.nova.browser.stream.PlaybackRequest
 import com.nova.browser.web.DesktopUserAgent
+import com.nova.browser.web.UrlHost
 import java.io.File
+import java.util.Locale
 
 @OptIn(UnstableApi::class)
 class PlayerActivity : Activity() {
@@ -59,6 +64,9 @@ class PlayerActivity : Activity() {
     private var playbackStarted = false
     private var live = false
     private var errorDialog: AlertDialog? = null
+
+    /** The set PlaybackHeaders built (Cookie stripped), kept for the single fallback attempt. */
+    private var fullHeaders: Map<String, String> = emptyMap()
 
     // Read-only here; the browser writes it. Read when a stream's tracks arrive, so a toggle
     // flipped in Settings applies to the next stream with no restart.
@@ -82,14 +90,11 @@ class PlayerActivity : Activity() {
         streamUrl = loaded.url
         alternatives = readAlternatives()
 
-        val trackSelector = DefaultTrackSelector(this)
-        // DefaultMediaSourceFactory builds the source the request's MIME type asks for — HLS for
-        // an .m3u8, DASH for an .mpd, progressive for a plain file. The player carries
-        // no text track — side-loaded subtitles are rendered by SubtitleSyncController, not merged here.
-        // Cookie is re-resolved per request host (via CookieManager) instead of being sent
-        // blanket on every request: a session cookie scoped to the stream host must never
-        // ride along to a different CDN/key/redirect host (cross-host session-cookie leak).
-        val baseHeaders = loaded.headers
+        // The browser already built the full set (PlaybackHeaders): User-Agent, Accept, Referer
+        // and Origin. Cookie is re-resolved per request host (via CookieManager) instead of being
+        // sent blanket on every request, so a session cookie scoped to the stream host never rides
+        // along to a different CDN/key/redirect host (cross-host session-cookie leak).
+        fullHeaders = loaded.headers
             .filterKeys { !it.equals("Cookie", ignoreCase = true) }
             .toMutableMap()
             .apply {
@@ -99,8 +104,69 @@ class PlayerActivity : Activity() {
                     put("User-Agent", DesktopUserAgent.CLEAN_CHROME)
                 }
             }
+        val minimalHeaders = PlaybackAttempts.minimal(fullHeaders, Locale.getDefault().toLanguageTag())
+
+        // Replace the built-in control-bar gear's menu with ours, so video Quality sits
+        // alongside Audio and Speed in the same gear. Re-applied whenever the controls
+        // re-appear (the player can reset its own listeners).
+        // Subtitle on/off + track selection is NOT done via media3's CC button: with no player
+        // text track, media3 keeps re-disabling/greying it (its updateAll() wins the ordering),
+        // so it's hidden (show_subtitle_button=false) and we use our own button inside the sync box.
+        // This wiring is view-level, so it survives the header retry building a new ExoPlayer.
+        val syncBox = findViewById<View>(R.id.subSyncBox)
+        val hasSubtitles = loaded.subtitles.isNotEmpty()
+        playerView.setControllerVisibilityListener(
+            PlayerView.ControllerVisibilityListener { visibility ->
+                installControls()
+                syncBox.visibility = if (hasSubtitles) visibility else View.GONE
+            }
+        )
+        playerView.post { installControls() }
+
+        // A live stream must always start at its edge, so the item is set without a start
+        // position; a VOD's saved position is applied once the timeline proves it is not live.
+        initialStartMs = resumePositions.startFor(loaded.url)
+        originalModeId = window.attributes.preferredDisplayModeId
+
+        showDelay(findViewById(R.id.subSyncValue), 0L)
+        findViewById<View>(R.id.subSyncSubs).setOnClickListener { showSubtitlePicker() }
+        findViewById<View>(R.id.subSyncMinus).setOnClickListener { subtitleController?.adjust(-STEP_MS) }
+        findViewById<View>(R.id.subSyncPlus).setOnClickListener { subtitleController?.adjust(STEP_MS) }
+
+        startPlayback(minimalHeaders, attempt = 0)
+    }
+
+    /**
+     * Build the player for one attempt and prepare it. Called from [onCreate] with the minimal
+     * header set, and once more from the error listener with the full one: some CDNs (the
+     * Spacetoon/OpenResty edge) answer 403 to a Referer, so the first try omits Referer and Origin
+     * and they are only sent when that try fails with an HTTP status.
+     *
+     * A retry replaces the player wholesale — release, rebuild, prepare — but not the state that
+     * does not belong to one ExoPlayer: the subtitle controller keeps its selection, cached cues
+     * and delay, the view wiring stays, and the live badge and display mode are untouched.
+     */
+    private fun startPlayback(headers: Map<String, String>, attempt: Int) {
+        val loaded = request ?: return
+        val view = playerView ?: return
+        // A mid-stream HTTP failure (a segment rather than the manifest) should not throw the
+        // user back to the beginning: whatever was playing is where the new player resumes.
+        if (!live) {
+            player?.takeIf { it.currentPosition > 0 && it.duration != C.TIME_UNSET }?.let {
+                initialStartMs = it.currentPosition
+            }
+        }
+        val old = player
+        player = null
+        view.player = null
+        subtitleController?.stop()
+        old?.release()
+
+        // DefaultMediaSourceFactory builds the source the request's MIME type asks for — HLS for
+        // an .m3u8, DASH for an .mpd, progressive for a plain file. The player carries no text
+        // track — side-loaded subtitles are rendered by SubtitleSyncController, not merged here.
         val httpFactory = DefaultHttpDataSource.Factory()
-            .setDefaultRequestProperties(baseHeaders)
+            .setDefaultRequestProperties(headers)
             .setAllowCrossProtocolRedirects(true)
             // Live HLS manifests and their segment hosts can be slower than the 8s default.
             .setConnectTimeoutMs(CONNECT_TIMEOUT_MS)
@@ -122,39 +188,13 @@ class PlayerActivity : Activity() {
                 dataSourceFactory
             }
         val exo = ExoPlayer.Builder(this)
-            .setTrackSelector(trackSelector)
+            .setTrackSelector(DefaultTrackSelector(this))
             .setMediaSourceFactory(DefaultMediaSourceFactory(sourceFactory))
             .build()
         player = exo
-        playerView.player = exo
+        view.player = exo
 
-        // Replace the built-in control-bar gear's menu with ours, so video Quality sits
-        // alongside Audio and Speed in the same gear. Re-applied whenever the controls
-        // re-appear (the player can reset its own listeners).
-        // Subtitle on/off + track selection is NOT done via media3's CC button: with no player
-        // text track, media3 keeps re-disabling/greying it (its updateAll() wins the ordering),
-        // so it's hidden (show_subtitle_button=false) and we use our own button inside the sync box.
-        val syncBox = findViewById<View>(R.id.subSyncBox)
-        val hasSubtitles = loaded.subtitles.isNotEmpty()
-        val installControls = {
-            playerView.findViewById<View?>(androidx.media3.ui.R.id.exo_settings)?.setOnClickListener {
-                player?.let { showSettings(it) }
-            }
-            if (live) applyLiveControls()
-        }
-        playerView.setControllerVisibilityListener(
-            PlayerView.ControllerVisibilityListener { visibility ->
-                installControls()
-                syncBox.visibility = if (hasSubtitles) visibility else View.GONE
-            }
-        )
-        playerView.post { installControls() }
-
-        // A live stream must always start at its edge, so the item is set without a start
-        // position; a VOD's saved position is applied once the timeline proves it is not live.
-        initialStartMs = resumePositions.startFor(loaded.url)
         exo.setMediaItem(buildMediaItem(loaded))
-        originalModeId = window.attributes.preferredDisplayModeId
         exo.addListener(object : Player.Listener {
             override fun onTracksChanged(tracks: Tracks) {
                 matchDisplayMode(settle = false)
@@ -166,7 +206,7 @@ class PlayerActivity : Activity() {
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                showPlaybackError(error)
+                retryWithFullHeadersOrShow(error, attempt)
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -197,19 +237,29 @@ class PlayerActivity : Activity() {
             }
         })
         exo.prepare()
-        val subtitleView = playerView.findViewById<SubtitleView>(androidx.media3.ui.R.id.exo_subtitles)
-        val syncValue = findViewById<TextView>(R.id.subSyncValue)
-        showDelay(syncValue, 0L)
-        val controller = SubtitleSyncController(exo, subtitleView, loaded.subtitles, loaded.headers) { off ->
-            showDelay(syncValue, off)
+
+        val existing = subtitleController
+        if (existing != null) {
+            // Same controller, new player: keeps the chosen track, the fetched cues and the offset.
+            existing.rebind(exo, headers)
+        } else {
+            val subtitleView = view.findViewById<SubtitleView>(androidx.media3.ui.R.id.exo_subtitles)
+            val syncValue = findViewById<TextView>(R.id.subSyncValue)
+            subtitleController = SubtitleSyncController(exo, subtitleView, loaded.subtitles, headers) { off ->
+                showDelay(syncValue, off)
+            }.also { it.start() }
         }
-        subtitleController = controller
-        findViewById<View>(R.id.subSyncSubs).setOnClickListener { showSubtitlePicker() }
-        findViewById<View>(R.id.subSyncMinus).setOnClickListener { controller.adjust(-STEP_MS) }
-        findViewById<View>(R.id.subSyncPlus).setOnClickListener { controller.adjust(STEP_MS) }
-        controller.start()
+        installControls()
         updateSubsButton()
         exo.playWhenReady = true
+    }
+
+    private fun installControls() {
+        val view = playerView ?: return
+        view.findViewById<View?>(androidx.media3.ui.R.id.exo_settings)?.setOnClickListener {
+            player?.let { showSettings(it) }
+        }
+        if (live) applyLiveControls()
     }
 
     /**
@@ -360,6 +410,28 @@ class PlayerActivity : Activity() {
     }
 
     /**
+     * An HTTP failure on the minimal header set may be the headers themselves (a Referer is
+     * enough for Spacetoon's OpenResty), so the player gets one more try with the full set —
+     * Referer and Origin included — before the user is told. Anything else, or a second failure,
+     * is the stream's problem and goes straight to the dialog.
+     */
+    private fun retryWithFullHeadersOrShow(error: PlaybackException, attempt: Int) {
+        if (isFinishing) return
+        val status = httpResponseCode(error)
+        val retry = PlaybackAttempts.shouldRetryWithFullSet(
+            attempt,
+            error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
+            status
+        )
+        if (!retry) {
+            showPlaybackError(error)
+            return
+        }
+        Log.i(TAG, "attempt $attempt failed with HTTP $status; retrying with the full header set")
+        startPlayback(fullHeaders, attempt + 1)
+    }
+
+    /**
      * A failed stream keeps the player open: closing it silently left the user staring at the
      * browser with no idea what happened. Retry the same URL, go back, or try another candidate
      * the sniffer collected.
@@ -367,14 +439,16 @@ class PlayerActivity : Activity() {
     private fun showPlaybackError(error: PlaybackException) {
         if (isFinishing) return
         errorDialog?.dismiss()
-        val reason = error.localizedMessage
-            ?.substringBefore('\n')
-            ?.trim()
-            ?.takeIf { it.isNotEmpty() }
-            ?: error.errorCodeName
+        // The player's own code name is the real reason (its localized message is often just the
+        // wrapper); the host says which stream failed, and an HTTP failure also its status. The
+        // compact URL on its own line makes the failing request identifiable at a glance.
+        val message = getString(
+            R.string.player_error_reason,
+            error.errorCodeName,
+            errorDetail(error)
+        ) + "\n" + getString(R.string.player_error_url, compactErrorUrl(error))
         val builder = AlertDialog.Builder(this)
             .setTitle(R.string.player_error_title)
-            .setMessage(reason)
             .setPositiveButton(R.string.player_error_retry) { dialog, _ ->
                 dialog.dismiss()
                 retryPlayback()
@@ -390,7 +464,56 @@ class PlayerActivity : Activity() {
                 openAlternative()
             }
         }
+        // AlertDialog has only three button slots, so the fourth choice is a pill in the dialog's
+        // content area: retry, back and another source keep their buttons and their behaviour.
+        val content = LayoutInflater.from(builder.context).inflate(R.layout.player_error_dialog, null)
+        content.findViewById<TextView>(R.id.playerErrorMessage).text = message
+        content.findViewById<Button>(R.id.playerErrorInPage).setOnClickListener {
+            errorDialog?.dismiss()
+            setResult(RESULT_CANCELED, Intent().putExtra(EXTRA_RESUME_PAGE, true))
+            finish()
+        }
+        builder.setView(content)
         errorDialog = builder.setCancelable(false).show()
+        val positive = errorDialog?.getButton(AlertDialog.BUTTON_POSITIVE)
+        positive?.post { positive.requestFocus() }
+    }
+
+    /** "host · HTTP 403": where the stream was and, for an HTTP failure, what the server answered. */
+    private fun errorDetail(error: PlaybackException): String {
+        val url = failedUrl(error)
+        val host = UrlHost.of(url) ?: url
+        val code = httpResponseCode(error)
+        return if (code == null) host else "$host · " + getString(R.string.page_error_code_http, code)
+    }
+
+    /** scheme://host/path, query dropped and capped — the URL as the error dialog shows it. */
+    private fun compactErrorUrl(error: PlaybackException): String =
+        PlayerErrorUrl.compact(failedUrl(error))
+
+    /**
+     * The URL whose request failed. media3 keeps the DataSpec at the failing hop (a manifest's
+     * segment or key request included); when the error carries none, the stream's own URL is it.
+     */
+    private fun failedUrl(error: PlaybackException): String {
+        var cause: Throwable? = error.cause
+        var depth = 0
+        while (cause != null && depth++ < MAX_ERROR_CAUSE_DEPTH) {
+            if (cause is HttpDataSource.HttpDataSourceException) return cause.dataSpec.uri.toString()
+            cause = cause.cause
+        }
+        return request?.url ?: streamUrl.orEmpty()
+    }
+
+    /** The response code media3 kept in the exception chain, when the failure was an HTTP one. */
+    private fun httpResponseCode(error: PlaybackException): Int? {
+        var cause: Throwable? = error.cause
+        var depth = 0
+        while (cause != null && depth++ < MAX_ERROR_CAUSE_DEPTH) {
+            if (cause is HttpDataSource.InvalidResponseCodeException) return cause.responseCode
+            cause = cause.cause
+        }
+        return null
     }
 
     private fun retryPlayback() {
@@ -489,9 +612,12 @@ class PlayerActivity : Activity() {
     companion object {
         const val EXTRA_REQUEST = "mrowser.request"
         const val EXTRA_ALTERNATIVES = "mrowser.alternatives"
+        /** "Continue in page": finish without tearing the browser's page down. */
+        const val EXTRA_RESUME_PAGE = "mrowser.resumePage"
         private const val STEP_MS = 500L
         private const val CONNECT_TIMEOUT_MS = 15_000
         private const val READ_TIMEOUT_MS = 15_000
+        private const val MAX_ERROR_CAUSE_DEPTH = 10
         private const val TAG = "PlayerActivity"
 
         // Process-wide, so it outlives each PlayerActivity: BACK finishes the player, and the

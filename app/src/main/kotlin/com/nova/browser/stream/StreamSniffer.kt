@@ -108,6 +108,22 @@ class StreamSniffer(
     }
 
     /**
+     * Every distinct playable stream the page offered, for the page menu's manual source picker.
+     * Manifests come first (HLS, then DASH), progressive files last, and newest first inside each
+     * kind. [requestFor] keeps each entry's own headers and the Cookie scoped to its own host.
+     *
+     * Main thread only, like the picker that reads it; the candidate list itself is thread-safe.
+     */
+    fun allPlayable(): List<PlaybackRequest> {
+        val seen = HashSet<String>()
+        return candidates
+            .filter { it.kind in PLAYABLE }
+            .sortedWith(compareBy<StreamCandidate> { tier(it.kind) }.thenByDescending { it.seq })
+            .filter { seen.add(it.url) }
+            .map { requestFor(it) }
+    }
+
+    /**
      * The page's other playable streams, best tier first, for the player's "other source" action.
      * [excludeUrl] is the stream already handed off; every entry keeps its own headers and the
      * Cookie scoped to its own host.

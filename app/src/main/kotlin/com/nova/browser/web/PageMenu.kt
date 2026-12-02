@@ -1,6 +1,7 @@
 package com.nova.browser.web
 
 import android.annotation.SuppressLint
+import android.app.AlertDialog
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.LayoutInflater
@@ -8,18 +9,24 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.PopupWindow
 import android.widget.TextView
+import android.widget.Toast
 import com.nova.browser.R
+import com.nova.browser.stream.PlaybackRequest
+import com.nova.browser.stream.SourceLabel
 
 /**
- * The page menu behind the bar's ⋯: Desktop site and Zoom for the current site.
+ * The page menu behind the bar's ⋯: the page's sniffed video sources (when it has any), Desktop
+ * site, and Zoom for the current site.
  *
  * A focusable [PopupWindow] rather than a view in the bar's window: it is its own window, so the
  * D-pad cannot leave it while it is open, and BACK (handled by the popup itself) closes it and
  * hands the main window its focus back, which is still on ⋯.
  *
- * The zoom row is one focus target, a slider: LEFT/RIGHT step it ([PageZoom]) and OK resets it
- * to 100%, so every press on either row does something. The choices are read live through
- * [desktopFor] / [zoomFor] after each change, so the panel always shows what is stored.
+ * The sources row opens a single-choice dialog of the current page's streams; picking one hands
+ * that exact request to the player. The zoom row is one focus target, a slider: LEFT/RIGHT step
+ * it ([PageZoom]) and OK resets it to 100%, so every press on either row does something. The
+ * choices are read live through [sourcesFor] / [desktopFor] / [zoomFor] after each change, so
+ * the panel always shows what is stored.
  */
 class PageMenu(
     private val anchor: View,
@@ -27,8 +34,11 @@ class PageMenu(
     private val zoomFor: (site: String) -> Int,
     private val onDesktop: (site: String, desktop: Boolean) -> Unit,
     private val onZoom: (site: String, percent: Int) -> Unit,
+    private val sourcesFor: () -> List<PlaybackRequest> = { emptyList() },
+    private val onSource: (PlaybackRequest) -> Unit = {},
 ) {
     private var popup: PopupWindow? = null
+    private var sourceDialog: AlertDialog? = null
     /** The site the open panel shows and stores its choices for. */
     private var shownSite: String? = null
 
@@ -41,6 +51,8 @@ class PageMenu(
         val context = anchor.context
         val density = context.resources.displayMetrics.density
         val view = LayoutInflater.from(context).inflate(R.layout.page_menu, null)
+        val sourcesRow = view.findViewById<View>(R.id.pageMenuSourcesRow)
+        val sourcesLabel = view.findViewById<TextView>(R.id.pageMenuSourcesLabel)
         val desktopRow = view.findViewById<View>(R.id.pageMenuDesktopRow)
         val zoomRow = view.findViewById<View>(R.id.pageMenuZoomRow)
         val zoomOut = view.findViewById<View>(R.id.pageMenuZoomOut)
@@ -48,6 +60,12 @@ class PageMenu(
         val zoomIn = view.findViewById<View>(R.id.pageMenuZoomIn)
         view.findViewById<TextView>(R.id.pageMenuSite).text =
             context.getString(R.string.page_menu_remembered, site)
+
+        // The sources row is only there when the page has something to play. Its count is from
+        // the snapshot taken when the panel opened; the dialog re-reads the list when it opens.
+        val sources = sourcesFor()
+        sourcesRow.visibility = if (sources.isEmpty()) View.GONE else View.VISIBLE
+        sourcesLabel.text = context.getString(R.string.sources_title, sources.size)
 
         fun render() {
             val desktop = desktopFor(site)
@@ -71,6 +89,7 @@ class PageMenu(
             render()
         }
 
+        sourcesRow.setOnClickListener { showSourcePicker(sourcesFor()) }
         // The page reloads behind the panel; the panel stays open on the new state.
         desktopRow.setOnClickListener {
             onDesktop(site, !desktopFor(site))
@@ -100,10 +119,46 @@ class PageMenu(
         popup = window
         shownSite = site
         window.showAsDropDown(anchor, 0, (OFFSET_DP * density).toInt(), Gravity.END)
-        view.post { desktopRow.requestFocus() }
+        view.post { (if (sourcesRow.visibility == View.VISIBLE) sourcesRow else desktopRow).requestFocus() }
+    }
+
+    /**
+     * The sniffed sources, labelled by kind, host and file. Picking one hands off that exact
+     * request — the same path as the play chip, alternatives included — and closes the panel.
+     */
+    private fun showSourcePicker(sources: List<PlaybackRequest>) {
+        val context = anchor.context
+        if (sources.isEmpty()) {
+            Toast.makeText(context, R.string.sources_empty, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val labels = sources.map {
+            context.getString(
+                R.string.source_label,
+                SourceLabel.kind(it.url),
+                SourceLabel.host(it.url),
+                SourceLabel.file(it.url)
+            )
+        }.toTypedArray()
+        val dialog = AlertDialog.Builder(context)
+            .setTitle(context.getString(R.string.sources_title, sources.size))
+            // No current choice: the dialog is a picker of equally valid streams, not a setting.
+            .setSingleChoiceItems(labels, -1) { d, which ->
+                d.dismiss()
+                val chosen = sources[which]
+                dismiss()
+                onSource(chosen)
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .create()
+        sourceDialog = dialog
+        dialog.setOnDismissListener { if (sourceDialog === dialog) sourceDialog = null }
+        dialog.show()
     }
 
     fun dismiss() {
+        sourceDialog?.dismiss()
+        sourceDialog = null
         val window = popup ?: return
         popup = null
         shownSite = null

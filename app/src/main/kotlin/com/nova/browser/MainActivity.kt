@@ -72,6 +72,7 @@ import com.nova.browser.home.HistoryView
 import com.nova.browser.home.HomeView
 import com.nova.browser.home.OverlayFocus
 import com.nova.browser.home.SettingsView
+import com.nova.browser.player.PlayerActivity
 import com.nova.browser.stream.SniffingWebViewClient
 import com.nova.browser.stream.StreamSniffer
 import com.nova.browser.update.ByteSize
@@ -170,6 +171,9 @@ class MainActivity : Activity() {
 
     /** Set when a page is opened from home; clears the back-stack on its first load. */
     private var clearHistoryOnLoad = false
+    /** The player handed the stream back to the page: keep it, and keep the play chip/cursor out
+     *  of the video until the user navigates again. */
+    private var pagePlayback = false
     private lateinit var handoff: HandoffController
     private lateinit var webClient: SniffingWebViewClient
     private val uiHandler = Handler(Looper.getMainLooper())
@@ -371,7 +375,7 @@ class MainActivity : Activity() {
             onStreamAvailable = {
                 runOnUiThread {
                     showChip()
-                    if (settings.get().autoOpenPlayer) handoff.play()
+                    if (!pagePlayback && settings.get().autoOpenPlayer) handoff.play()
                 }
             },
             onCleared = { playChip.visibility = View.GONE },
@@ -390,6 +394,9 @@ class MainActivity : Activity() {
             adBlocker,
             onNavigate = { url ->
                 updateUrlText(url)
+                // A new document ends the page's own playback fallback; the next stream may be
+                // this page's and should show its chip as usual.
+                pagePlayback = false
                 // onPageStarted: a new page may offer downloads again (a download never commits)
                 downloadOffers.reset()
                 pageMenu.onNavigate(url)
@@ -583,9 +590,12 @@ class MainActivity : Activity() {
         homeButton.setOnClickListener { showHome() }
         historyButton.setOnClickListener { showHistory(fromHome = false) }
         downloadsButton.setOnClickListener { showDownloads(fromHome = false) }
-        // Below the bar's right end; each choice is read live, and stored per registrable domain.
+        // Below the bar's right end; sources are read live from the sniffer, and both site
+        // choices are read live and stored per registrable domain.
         pageMenu = PageMenu(
             anchor = bar,
+            sourcesFor = { sniffer.allPlayable() },
+            onSource = { request -> handoff.playSelected(request) },
             desktopFor = { site ->
                 val s = settings.get()
                 SiteSettings.wantsDesktop(site, s.desktopByDefault, s.desktopOverride)
@@ -829,6 +839,8 @@ class MainActivity : Activity() {
     }
 
     private fun openUrl(url: String) {
+        pagePlayback = false
+        layout.showCursor()
         hideAllOverlays()
         layout.requestFocus()
         clearHistoryOnLoad = true
@@ -857,6 +869,8 @@ class MainActivity : Activity() {
 
     /** Every app-initiated reload: as [loadPage], with the agent the page's site wants now. */
     private fun reloadPage(url: String? = webView.url) {
+        pagePlayback = false
+        layout.showCursor()
         if (url != null) webClient.expectNavigation(url)
         applyUserAgent(wantsDesktop(url))
         startLoad(url)
@@ -1099,10 +1113,26 @@ class MainActivity : Activity() {
     @Suppress("DEPRECATION")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == HandoffController.REQ_PLAYER) {
+            // "Continue in page": nothing was cancelled in the browser — the page the WebView
+            // paused is still there. Resume it (onResume does that) and keep the chip and cursor
+            // off the video so the page's own player is unobstructed.
+            if (data?.getBooleanExtra(PlayerActivity.EXTRA_RESUME_PAGE, false) == true) {
+                pagePlayback = true
+                hidePagePlaybackOverlays()
+            }
+            return
+        }
         if (requestCode != REQ_IMPORT_FAVORITES) return
         val uri = data?.data
         if (resultCode != RESULT_OK || uri == null) return
         importFrom(uri)
+    }
+
+    private fun hidePagePlaybackOverlays() {
+        uiHandler.removeCallbacks(chipHideRunnable)
+        playChip.visibility = View.GONE
+        layout.hideCursor()
     }
 
     /**
@@ -1294,6 +1324,7 @@ class MainActivity : Activity() {
     }
 
     private fun showChip() {
+        if (pagePlayback) return
         playChip.visibility = View.VISIBLE
         uiHandler.removeCallbacks(chipHideRunnable)
         uiHandler.postDelayed(chipHideRunnable, CHIP_TIMEOUT_MS)
@@ -1369,7 +1400,13 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         if (::webView.isInitialized && !webViewGone) webView.onResume()
-        if (::sniffer.isInitialized && sniffer.hasStream() && !overlayVisible()) showChip()
+        if (pagePlayback) {
+            // Returning from the player's "continue in page": let the WebView resume and keep
+            // the play chip and cursor overlay out of the page's own video.
+            hidePagePlaybackOverlays()
+        } else if (::sniffer.isInitialized && sniffer.hasStream() && !overlayVisible()) {
+            showChip()
+        }
         if (::downloads.isInitialized) downloads.kick()
         // Returning to the app on Home is another home visit; the repository still throttles.
         if (::catalog.isInitialized && ::homeView.isInitialized && homeView.visibility == View.VISIBLE) {

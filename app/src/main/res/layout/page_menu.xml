@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The page menu (⋯ in the capsule bar), shown in its own PopupWindow by PageMenu, whose
-     background is the card (page_menu_bg) so the window's elevation casts its shadow. Two rows in
-     the settings style: Desktop site (a switch row, activated for "on") and Zoom, one focus
+     background is the card (page_menu_bg) so the window's elevation casts its shadow. Three rows
+     in the settings style: the page's sniffed video sources (hidden when there are none, with the
+     count in the label), Desktop site (a switch row, activated for "on") and Zoom, one focus
      target whose LEFT/RIGHT step the zoom and whose OK resets it; the − and + only show it. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layoutDirection="rtl"
@@ -9,6 +10,20 @@
     android:layout_height="wrap_content"
     android:orientation="vertical"
     android:padding="12dp">
+
+    <LinearLayout
+        android:id="@+id/pageMenuSourcesRow"
+        style="@style/Widget.Mrowser.SettingsRow"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/pageMenuSourcesLabel"
+            style="@style/Mrowser.SettingsLabel"
+            android:text="@string/sources_title" />
+
+        <TextView
+            style="@style/Mrowser.SettingsValue" />
+    </LinearLayout>
 
     <LinearLayout
         android:id="@+id/pageMenuDesktopRow"

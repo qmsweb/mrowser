@@ -106,6 +106,9 @@
     <string name="download_failed_to_start">تعذّر بدء التنزيل.</string>
     <string name="downloads">التنزيلات</string>
     <string name="page_menu">قائمة الصفحة</string>
+    <string name="sources_title">مصادر الفيديو (%1$d)</string>
+    <string name="sources_empty">لم يُكتشف بث في هذه الصفحة بعد.</string>
+    <string name="source_label">%1$s · %2$s · %3$s</string>
     <string name="page_menu_desktop">نسخة سطح المكتب</string>
     <string name="page_menu_zoom">التكبير</string>
     <string name="page_menu_zoom_description">التكبير %1$s. اليسار واليمين يغيّرانه، وOK يعيده.</string>
@@ -154,9 +157,12 @@
     <!-- The native player. -->
     <string name="player_live">مباشر</string>
     <string name="player_error_title">تعذّر تشغيل البث</string>
+    <string name="player_error_reason">%1$s — %2$s</string>
+    <string name="player_error_url">%1$s</string>
     <string name="player_error_retry">إعادة المحاولة</string>
     <string name="player_error_back">العودة للمتصفح</string>
     <string name="player_error_other_source">مصدر آخر</string>
+    <string name="player_error_in_page">المتابعة في الصفحة</string>
 
     <!-- Text produced by the pure formatters (download rows, relative times, subtitle labels). -->
     <string name="player_stream_error">خطأ في البث — العودة إلى مشغل الويب</string>

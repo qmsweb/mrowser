@@ -20,10 +20,10 @@ import com.nova.browser.stream.SubtitleTrack
  */
 @OptIn(UnstableApi::class)
 class SubtitleSyncController(
-    private val player: ExoPlayer,
+    private var player: ExoPlayer,
     private val subtitleView: SubtitleView?,
     private val tracks: List<SubtitleTrack>,
-    private val headers: Map<String, String>,
+    private var headers: Map<String, String>,
     private val onOffsetChanged: (Long) -> Unit,
 ) {
     private val handler = Handler(Looper.getMainLooper())
@@ -53,6 +53,23 @@ class SubtitleSyncController(
 
     /** Re-post the ticker after a background round-trip, preserving selection and offset. */
     fun resume() {
+        handler.removeCallbacks(ticker)
+        handler.post(ticker)
+    }
+
+    /**
+     * Point the renderer at a replacement player and the header set that player is using — the
+     * header retry rebuilds ExoPlayer, while the selected track, the parsed cues and the offset
+     * stay with this controller. A track that fetched nothing under the old set is fetched again
+     * (it may have been refused because of those headers); the rest are kept as they are.
+     */
+    fun rebind(player: ExoPlayer, headers: Map<String, String>) {
+        this.player = player
+        if (this.headers != headers) {
+            parsedCache.entries.removeAll { it.value.isEmpty() }
+            this.headers = headers
+            if (selectedIndex >= 0) select(selectedIndex)
+        }
         handler.removeCallbacks(ticker)
         handler.post(ticker)
     }

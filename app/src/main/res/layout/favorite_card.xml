@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- A favorite: the card surface with a hairline; focused, a white ring (card_bg) plus the lift
-     and scale HomeView animates. -->
+     and scale HomeView animates. The letter tile shows until FaviconLoader supplies the site's
+     real favicon, which is drawn over it. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layoutDirection="rtl"
     android:layout_width="150dp"
     android:layout_height="wrap_content"
     android:layout_margin="10dp"
@@ -10,16 +12,31 @@
     android:padding="10dp"
     android:focusable="true">
 
-    <TextView
-        android:id="@+id/cardLetter"
+    <FrameLayout
         android:layout_width="match_parent"
-        android:layout_height="84dp"
-        android:background="@drawable/letter_tile_bg"
-        android:gravity="center"
-        android:text="M"
-        android:textColor="@color/on_focus_fill"
-        android:textSize="36sp"
-        android:textStyle="bold" />
+        android:layout_height="84dp">
+
+        <TextView
+            android:id="@+id/cardLetter"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@drawable/letter_tile_bg"
+            android:gravity="center"
+            android:text="M"
+            android:textColor="@color/on_focus_fill"
+            android:textSize="36sp"
+            android:textStyle="bold" />
+
+        <ImageView
+            android:id="@+id/cardIcon"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@drawable/letter_tile_bg"
+            android:padding="10dp"
+            android:scaleType="fitCenter"
+            android:importantForAccessibility="no"
+            android:visibility="gone" />
+    </FrameLayout>
 
     <TextView
         android:id="@+id/cardTitle"

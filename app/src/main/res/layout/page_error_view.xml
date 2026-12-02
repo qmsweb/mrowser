@@ -4,6 +4,7 @@
      D-pad cannot fall through to the cursor layer behind, and clipChildren is off so a focused
      pill's 1.06 scale is not cut. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layoutDirection="rtl"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/surface"

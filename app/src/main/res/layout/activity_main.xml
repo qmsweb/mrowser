@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layoutDirection="rtl"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/surface">
 
-    <com.madar.browser.web.CursorLayout
+    <com.nova.browser.web.CursorLayout
         android:id="@+id/cursorLayout"
         android:layout_width="match_parent"
         android:layout_height="match_parent">
@@ -160,7 +161,7 @@
                 android:contentDescription="@string/history" />
 
             <!-- Draws a thin progress ring around its icon while anything downloads. -->
-            <com.madar.browser.download.DownloadsButton
+            <com.nova.browser.download.DownloadsButton
                 android:id="@+id/downloadsButton"
                 style="@style/Widget.Mrowser.BarIcon"
                 android:nextFocusUp="@id/downloadsButton"
@@ -245,34 +246,34 @@
                 android:textSize="17sp"
                 android:visibility="gone" />
         </LinearLayout>
-    </com.madar.browser.web.CursorLayout>
+    </com.nova.browser.web.CursorLayout>
 
     <!-- Why a page didn't load. Outside CursorLayout, whose dispatchKeyEvent would take the
          D-pad; over the page and under the overlays (it ranks below them in OverlayFocus). -->
-    <com.madar.browser.web.PageErrorView
+    <com.nova.browser.web.PageErrorView
         android:id="@+id/pageErrorView"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:visibility="gone" />
 
-    <com.madar.browser.home.HomeView
+    <com.nova.browser.home.HomeView
         android:id="@+id/homeView"
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
-    <com.madar.browser.home.HistoryView
+    <com.nova.browser.home.HistoryView
         android:id="@+id/historyView"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:visibility="gone" />
 
-    <com.madar.browser.download.DownloadsView
+    <com.nova.browser.download.DownloadsView
         android:id="@+id/downloadsView"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:visibility="gone" />
 
-    <com.madar.browser.home.SettingsView
+    <com.nova.browser.home.SettingsView
         android:id="@+id/settingsView"
         android:layout_width="match_parent"
         android:layout_height="match_parent"

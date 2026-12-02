@@ -1,0 +1,501 @@
+package com.nova.browser.player
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Intent
+import android.content.res.ColorStateList
+import android.net.Uri
+import android.os.Bundle
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.text.style.TypefaceSpan
+import android.util.Log
+import android.view.View
+import android.view.WindowManager
+import android.webkit.CookieManager
+import android.widget.ImageView
+import android.widget.TextView
+import androidx.annotation.OptIn
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.Tracks
+import androidx.media3.common.VideoSize
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.ResolvingDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import androidx.media3.ui.PlayerView
+import androidx.media3.ui.SubtitleView
+import androidx.media3.ui.TrackSelectionDialogBuilder
+import com.nova.browser.R
+import com.nova.browser.data.JsonSettingsStore
+import com.nova.browser.data.SettingsRepository
+import com.nova.browser.stream.MediaMimeType
+import com.nova.browser.stream.PlaybackRequest
+import com.nova.browser.web.DesktopUserAgent
+import java.io.File
+
+@OptIn(UnstableApi::class)
+class PlayerActivity : Activity() {
+
+    private var player: ExoPlayer? = null
+    private var subtitleController: SubtitleSyncController? = null
+    private var playerView: PlayerView? = null
+    private var request: PlaybackRequest? = null
+    private var streamUrl: String? = null
+
+    /** The stream this player opened, and the page's other candidates when it has any. */
+    private var alternatives: List<PlaybackRequest> = emptyList()
+
+    /** Where this stream would have resumed; dropped once it turns out to be live. */
+    private var initialStartMs = 0L
+    private var playbackStarted = false
+    private var live = false
+    private var errorDialog: AlertDialog? = null
+
+    // Read-only here; the browser writes it. Read when a stream's tracks arrive, so a toggle
+    // flipped in Settings applies to the next stream with no restart.
+    private val settings: SettingsRepository by lazy { JsonSettingsStore(File(filesDir, "settings.json")) }
+
+    // Display-mode matching. The matcher runs once per stream (this activity is one stream);
+    // the window's own preference before that is what onStop puts back, and onStart re-asks.
+    private var displayModeMatched = false
+    private var originalModeId = 0
+    private var requestedModeId = 0
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.player_activity)
+        val playerView = findViewById<PlayerView>(R.id.playerView)
+        this.playerView = playerView
+
+        val json = intent.getStringExtra(EXTRA_REQUEST) ?: run { finish(); return }
+        val loaded = PlaybackRequest.fromJson(json)
+        request = loaded
+        streamUrl = loaded.url
+        alternatives = readAlternatives()
+
+        val trackSelector = DefaultTrackSelector(this)
+        // DefaultMediaSourceFactory builds the source the request's MIME type asks for — HLS for
+        // an .m3u8, DASH for an .mpd, progressive for a plain file. The player carries
+        // no text track — side-loaded subtitles are rendered by SubtitleSyncController, not merged here.
+        // Cookie is re-resolved per request host (via CookieManager) instead of being sent
+        // blanket on every request: a session cookie scoped to the stream host must never
+        // ride along to a different CDN/key/redirect host (cross-host session-cookie leak).
+        val baseHeaders = loaded.headers
+            .filterKeys { !it.equals("Cookie", ignoreCase = true) }
+            .toMutableMap()
+            .apply {
+                // Every handoff carries the browser's agent; older callers (a downloaded file)
+                // have no headers at all, so give the request the same clean Chrome UA.
+                if (keys.none { it.equals("User-Agent", ignoreCase = true) }) {
+                    put("User-Agent", DesktopUserAgent.CLEAN_CHROME)
+                }
+            }
+        val httpFactory = DefaultHttpDataSource.Factory()
+            .setDefaultRequestProperties(baseHeaders)
+            .setAllowCrossProtocolRedirects(true)
+            // Live HLS manifests and their segment hosts can be slower than the 8s default.
+            .setConnectTimeoutMs(CONNECT_TIMEOUT_MS)
+            .setReadTimeoutMs(READ_TIMEOUT_MS)
+        val cookieManager = CookieManager.getInstance()
+        val dataSourceFactory = ResolvingDataSource.Factory(httpFactory) { dataSpec ->
+            val cookie = cookieManager.getCookie(dataSpec.uri.toString())
+            if (cookie.isNullOrEmpty()) dataSpec
+            else dataSpec.withAdditionalHeaders(mapOf("Cookie" to cookie))
+        }
+        // A finished download plays from its content:// or file:// URI, which only DefaultDataSource
+        // opens. A web stream keeps the http-only factory: DefaultDataSource would also follow a
+        // file:, content: or asset: URI that a hostile manifest lists, and read local data.
+        val scheme = Uri.parse(loaded.url).scheme?.lowercase()
+        val sourceFactory: DataSource.Factory =
+            if (scheme == "content" || scheme == "file") {
+                DefaultDataSource.Factory(this, dataSourceFactory)
+            } else {
+                dataSourceFactory
+            }
+        val exo = ExoPlayer.Builder(this)
+            .setTrackSelector(trackSelector)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(sourceFactory))
+            .build()
+        player = exo
+        playerView.player = exo
+
+        // Replace the built-in control-bar gear's menu with ours, so video Quality sits
+        // alongside Audio and Speed in the same gear. Re-applied whenever the controls
+        // re-appear (the player can reset its own listeners).
+        // Subtitle on/off + track selection is NOT done via media3's CC button: with no player
+        // text track, media3 keeps re-disabling/greying it (its updateAll() wins the ordering),
+        // so it's hidden (show_subtitle_button=false) and we use our own button inside the sync box.
+        val syncBox = findViewById<View>(R.id.subSyncBox)
+        val hasSubtitles = loaded.subtitles.isNotEmpty()
+        val installControls = {
+            playerView.findViewById<View?>(androidx.media3.ui.R.id.exo_settings)?.setOnClickListener {
+                player?.let { showSettings(it) }
+            }
+            if (live) applyLiveControls()
+        }
+        playerView.setControllerVisibilityListener(
+            PlayerView.ControllerVisibilityListener { visibility ->
+                installControls()
+                syncBox.visibility = if (hasSubtitles) visibility else View.GONE
+            }
+        )
+        playerView.post { installControls() }
+
+        // A live stream must always start at its edge, so the item is set without a start
+        // position; a VOD's saved position is applied once the timeline proves it is not live.
+        initialStartMs = resumePositions.startFor(loaded.url)
+        exo.setMediaItem(buildMediaItem(loaded))
+        originalModeId = window.attributes.preferredDisplayModeId
+        exo.addListener(object : Player.Listener {
+            override fun onTracksChanged(tracks: Tracks) {
+                matchDisplayMode(settle = false)
+            }
+
+            // First decoded frame: the last chance for a frame rate, so settle with what we have.
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                matchDisplayMode(settle = true)
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                showPlaybackError(error)
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                when (playbackState) {
+                    // The caller knows the handoff worked only once there is a timeline to play.
+                    Player.STATE_READY -> {
+                        if (!playbackStarted) {
+                            playbackStarted = true
+                            setResult(RESULT_OK)
+                        }
+                        detectLive()
+                        applyInitialPosition()
+                    }
+                    // Played to the end: the next open starts over.
+                    Player.STATE_ENDED -> request?.let { resumePositions.clear(it.url) }
+                }
+            }
+
+            // TV ignores D-pad/touch during playback, so without this the system
+            // sleep timeout fires mid-movie. Hold the wake lock only while actually
+            // playing — a paused stream should still let the screen sleep.
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (isPlaying) {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                } else {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                }
+            }
+        })
+        exo.prepare()
+        val subtitleView = playerView.findViewById<SubtitleView>(androidx.media3.ui.R.id.exo_subtitles)
+        val syncValue = findViewById<TextView>(R.id.subSyncValue)
+        showDelay(syncValue, 0L)
+        val controller = SubtitleSyncController(exo, subtitleView, loaded.subtitles, loaded.headers) { off ->
+            showDelay(syncValue, off)
+        }
+        subtitleController = controller
+        findViewById<View>(R.id.subSyncSubs).setOnClickListener { showSubtitlePicker() }
+        findViewById<View>(R.id.subSyncMinus).setOnClickListener { controller.adjust(-STEP_MS) }
+        findViewById<View>(R.id.subSyncPlus).setOnClickListener { controller.adjust(STEP_MS) }
+        controller.start()
+        updateSubsButton()
+        exo.playWhenReady = true
+    }
+
+    /**
+     * Ask the display for the mode that fits the stream (DisplayModeMatcher decides), once its
+     * video tracks are known. All the selected renditions are passed in, not just the one
+     * playing: adaptive HLS starts on a small variant and climbs. A manifest without FRAME-RATE
+     * leaves the tracks' rate unknown, so with rate matching on that waits for the decoder's
+     * format at the first frame ([settle]) rather than giving up early. `preferredDisplayModeId` is
+     * API 23 and switches resolution too, unlike media3's frame-rate strategy (seamless only,
+     * API 30+). Most TVs blank for a moment on a switch, which is why both toggles are opt-in.
+     */
+    private fun matchDisplayMode(settle: Boolean) {
+        if (displayModeMatched) return
+        val p = player ?: return
+        val formats = p.currentTracks.groups
+            .filter { it.type == C.TRACK_TYPE_VIDEO && it.isSelected }
+            .flatMap { g -> (0 until g.length).filter { g.isTrackSelected(it) }.map { g.getTrackFormat(it) } }
+        val renditions = (formats + listOfNotNull(p.videoFormat))
+            .map { DisplayModeMatcher.Video(it.width, it.height, it.frameRate) }
+        val video = DisplayModeMatcher.target(renditions) ?: return
+        val s = settings.get()
+        if (!settle && s.matchFrameRate && video.fps == null) return
+        displayModeMatched = true
+        if (!s.matchFrameRate && !s.matchResolution) return
+
+        @Suppress("DEPRECATION") // Activity.display is API 30; minSdk is 23
+        val display = windowManager.defaultDisplay
+        val modes = display.supportedModes.map { it.toMatcherMode() }
+        val current = display.mode.toMatcherMode()
+        val id = DisplayModeMatcher.pick(
+            modes, current, video.fps, video.width, video.height, s.matchFrameRate, s.matchResolution
+        )
+        Log.d(TAG, "display modes=$modes current=$current video=$video -> ${id ?: "keep"}")
+        if (id == null) return
+        requestedModeId = id
+        setPreferredDisplayMode(id)
+    }
+
+    private fun android.view.Display.Mode.toMatcherMode() =
+        DisplayModeMatcher.Mode(modeId, physicalWidth, physicalHeight, refreshRate)
+
+    private fun setPreferredDisplayMode(id: Int) {
+        val attrs = window.attributes
+        if (attrs.preferredDisplayModeId == id) return
+        attrs.preferredDisplayModeId = id
+        window.attributes = attrs
+    }
+
+    private fun showSettings(p: ExoPlayer) {
+        val items = arrayOf(
+            getString(R.string.track_video),
+            getString(R.string.track_audio),
+            getString(R.string.speed)
+        )
+        AlertDialog.Builder(this)
+            .setTitle(R.string.settings)
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> TrackSelectionDialogBuilder(this, items[0], p, C.TRACK_TYPE_VIDEO).build().show()
+                    1 -> TrackSelectionDialogBuilder(this, items[1], p, C.TRACK_TYPE_AUDIO).build().show()
+                    2 -> showSpeed(p)
+                }
+            }
+            .show()
+    }
+
+    private fun showSubtitlePicker() {
+        val c = subtitleController ?: return
+        val labels = (listOf(getString(R.string.subtitle_off)) + c.trackLabels()).toTypedArray()
+        // Single-choice: the showing track (or Off) carries the checked dot and takes first focus.
+        AlertDialog.Builder(this)
+            .setTitle(R.string.track_subtitles)
+            .setSingleChoiceItems(labels, c.selected() + 1) { dialog, which ->
+                c.select(which - 1) // entry 0 = Off -> index -1
+                updateSubsButton()
+                dialog.dismiss()
+            }
+            .show()
+    }
+
+    // Our own subtitle button (in the sync box) — the CC badge is accent when a track is showing
+    // (on the white focus disc too), light when off and dark on the disc.
+    private fun updateSubsButton() {
+        val on = subtitleController?.isShowing() == true
+        findViewById<ImageView>(R.id.subSyncSubs).imageTintList =
+            if (on) ColorStateList.valueOf(getColor(R.color.accent)) else getColorStateList(R.color.bar_icon_tint)
+    }
+
+    /** "Subtitle delay +0.5s": the label in the box's text colour, the number white and medium. */
+    private fun showDelay(view: TextView, offsetMs: Long) {
+        val label = getString(R.string.sub_sync_label)
+        // A true minus sign: as wide as "+" in tabular figures, so the box doesn't shift.
+        val number = getString(R.string.sub_sync_value, offsetMs / 1000.0).replace('-', '\u2212')
+        view.text = SpannableStringBuilder(label).append(' ').append(
+            number,
+            ForegroundColorSpan(getColor(R.color.on_surface)),
+            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+        ).apply {
+            setSpan(TypefaceSpan("sans-serif-medium"), length - number.length, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+    }
+
+    private fun showSpeed(p: ExoPlayer) {
+        val speeds = floatArrayOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
+        val labels = speeds.map { "${it}x" }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle(R.string.speed)
+            .setSingleChoiceItems(labels, speeds.indexOfFirst { it == p.playbackParameters.speed }) { dialog, w ->
+                p.setPlaybackSpeed(speeds[w])
+                dialog.dismiss()
+            }
+            .show()
+    }
+
+    /** A live stream has no timeline to seek through: hide its controls and label it. */
+    private fun detectLive() {
+        if (live) return
+        val p = player ?: return
+        if (!p.isCurrentMediaItemLive && p.duration != C.TIME_UNSET) return
+        live = true
+        // It was opened with setMediaItem(item), so it is already at the live edge; drop any
+        // saved position so a later open cannot resume behind it.
+        initialStartMs = 0
+        request?.let { resumePositions.clear(it.url) }
+        p.seekToDefaultPosition()
+        applyLiveControls()
+    }
+
+    /** Apply a VOD's saved position once the timeline has shown the stream is not live. */
+    private fun applyInitialPosition() {
+        if (live) return
+        val p = player ?: return
+        val start = initialStartMs
+        if (start <= 0) return
+        initialStartMs = 0
+        p.seekTo(start)
+    }
+
+    private fun applyLiveControls() {
+        findViewById<View>(R.id.liveBadge)?.visibility = if (live) View.VISIBLE else View.GONE
+        val view = playerView ?: return
+        listOf(
+            androidx.media3.ui.R.id.exo_progress,
+            androidx.media3.ui.R.id.exo_progress_placeholder,
+            androidx.media3.ui.R.id.exo_position,
+            androidx.media3.ui.R.id.exo_duration
+        ).forEach { id -> view.findViewById<View>(id)?.visibility = View.GONE }
+    }
+
+    /**
+     * A failed stream keeps the player open: closing it silently left the user staring at the
+     * browser with no idea what happened. Retry the same URL, go back, or try another candidate
+     * the sniffer collected.
+     */
+    private fun showPlaybackError(error: PlaybackException) {
+        if (isFinishing) return
+        errorDialog?.dismiss()
+        val reason = error.localizedMessage
+            ?.substringBefore('\n')
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?: error.errorCodeName
+        val builder = AlertDialog.Builder(this)
+            .setTitle(R.string.player_error_title)
+            .setMessage(reason)
+            .setPositiveButton(R.string.player_error_retry) { dialog, _ ->
+                dialog.dismiss()
+                retryPlayback()
+            }
+            .setNegativeButton(R.string.player_error_back) { dialog, _ ->
+                dialog.dismiss()
+                setResult(RESULT_CANCELED)
+                finish()
+            }
+        if (alternatives.isNotEmpty()) {
+            builder.setNeutralButton(R.string.player_error_other_source) { dialog, _ ->
+                dialog.dismiss()
+                openAlternative()
+            }
+        }
+        errorDialog = builder.setCancelable(false).show()
+    }
+
+    private fun retryPlayback() {
+        val p = player ?: return
+        // A live stream is always joined at the edge, never at the position it failed on.
+        p.seekToDefaultPosition()
+        p.prepare()
+        p.playWhenReady = true
+    }
+
+    private fun openAlternative() {
+        val next = alternatives.firstOrNull() ?: return
+        val rest = alternatives.drop(1)
+        val intent = Intent(this, PlayerActivity::class.java)
+            .putExtra(EXTRA_REQUEST, next.toJson())
+        if (rest.isNotEmpty()) {
+            intent.putExtra(EXTRA_ALTERNATIVES, rest.map { it.toJson() }.toTypedArray())
+        }
+        startActivity(intent)
+        finish()
+    }
+
+    private fun readAlternatives(): List<PlaybackRequest> =
+        intent.getStringArrayExtra(EXTRA_ALTERNATIVES)?.mapNotNull { json ->
+            try {
+                PlaybackRequest.fromJson(json)
+            } catch (e: Exception) {
+                Log.w(TAG, "ignoring a malformed alternative stream", e)
+                null
+            }
+        } ?: emptyList()
+
+    private fun buildMediaItem(request: PlaybackRequest): MediaItem =
+        MediaItem.Builder()
+            .setUri(request.url)
+            // Null for a progressive file: the factory reads the container itself, and a query
+            // string can hide the extension it would otherwise guess a manifest from.
+            .setMimeType(MediaMimeType.of(request.url))
+            .build()
+
+    override fun onStart() {
+        super.onStart()
+        subtitleController?.resume()
+        if (requestedModeId != 0) setPreferredDisplayMode(requestedModeId)
+    }
+
+    // media3's PlayerView does not consume BACK, so the press that was meant to dismiss the
+    // controls would close the player. Hide them first; exit only when they are already hidden.
+    // The settings and subtitle dialogs take BACK themselves and never get here.
+    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+    override fun onBackPressed() {
+        val view = playerView
+        if (view != null && view.isControllerFullyVisible) {
+            view.hideController()
+            return
+        }
+        super.onBackPressed()
+    }
+
+    override fun onStop() {
+        savePosition()
+        super.onStop()
+        setPreferredDisplayMode(originalModeId)
+        player?.playWhenReady = false
+        subtitleController?.stop()
+    }
+
+    private fun savePosition() {
+        val p = player ?: return
+        val url = streamUrl ?: return
+        // A live stream has nothing to resume, and a resume position saved from before it was
+        // known to be live must not come back.
+        if (live) {
+            resumePositions.clear(url)
+            return
+        }
+        // No timeline yet (left while still loading, or failed before it loaded): nothing is
+        // known about this stream, so keep whatever was saved rather than forget it.
+        if (p.duration == C.TIME_UNSET) return
+        resumePositions.record(url, p.currentPosition, p.duration, p.isCurrentMediaItemLive)
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        errorDialog?.dismiss()
+        errorDialog = null
+        setPreferredDisplayMode(originalModeId)
+        subtitleController?.stop()
+        subtitleController = null
+        player?.release()
+        player = null
+        playerView = null
+        request = null
+    }
+
+    companion object {
+        const val EXTRA_REQUEST = "mrowser.request"
+        const val EXTRA_ALTERNATIVES = "mrowser.alternatives"
+        private const val STEP_MS = 500L
+        private const val CONNECT_TIMEOUT_MS = 15_000
+        private const val READ_TIMEOUT_MS = 15_000
+        private const val TAG = "PlayerActivity"
+
+        // Process-wide, so it outlives each PlayerActivity: BACK finishes the player, and the
+        // next Play synced starts a new one.
+        private val resumePositions = ResumePositions()
+    }
+}

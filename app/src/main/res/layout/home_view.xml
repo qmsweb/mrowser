@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layoutDirection="rtl"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
@@ -77,6 +78,37 @@
             android:tint="@color/pill_content"
             android:stateListAnimator="@animator/bar_focus_scale"
             android:contentDescription="@string/settings" />
+    </LinearLayout>
+
+    <!-- Pinned sites from the repo catalog. The whole section is gone until a catalog exists, so
+         a fresh install has no empty row; it sits above the favorites, which keep the scroll. -->
+    <LinearLayout
+        android:id="@+id/quickSitesSection"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingBottom="12dp"
+        android:clipChildren="false"
+        android:clipToPadding="false"
+        android:visibility="gone">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingStart="4dp"
+            android:paddingEnd="4dp"
+            android:paddingBottom="6dp"
+            android:text="@string/quick_sites_title"
+            android:textColor="@color/text_secondary"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <GridLayout
+            android:id="@+id/quickSitesGrid"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:columnCount="8"
+            android:clipChildren="false" />
     </LinearLayout>
 
     <ScrollView

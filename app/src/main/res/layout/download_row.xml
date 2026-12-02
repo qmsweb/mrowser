@@ -3,6 +3,7 @@
      progress bar while it runs), and OK's action at the end. Focused, the row-focus fill and
      outline, with the texts lightening through duplicateParentState. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layoutDirection="rtl"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:layout_marginBottom="6dp"

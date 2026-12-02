@@ -13,15 +13,15 @@ val keystoreProps = Properties().apply {
 }
 
 android {
-    namespace = "com.madar.browser"
+    namespace = "com.nova.browser"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.madar.browser"
+        applicationId = "com.nova.browser"
         minSdk = 23
         targetSdk = 34
-        versionCode = 10
-        versionName = "1.5.0"
+        versionCode = 20
+        versionName = "2.0.0"
     }
 
     signingConfigs {

@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "updated": "2026-12-03",
+  "sites": [
+    {
+      "name": "ابن فارس",
+      "url": "https://ibnfaris.com",
+      "icon": ""
+    },
+    {
+      "name": "كراتين — بث مباشر",
+      "url": "https://carateen.tv/live",
+      "icon": ""
+    }
+  ]
+}

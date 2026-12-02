@@ -4,6 +4,7 @@
      sections whose labels are not focusable; a toggle row shows a switch (switch_bg), a picker
      row its value and a chevron. Each row is its setting's only focus and click target. -->
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layoutDirection="rtl"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/surface"

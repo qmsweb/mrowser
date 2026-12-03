@@ -61,6 +61,20 @@ class StreamSniffer(
     }
 
     /**
+     * A URL a page script found ([MediaProbe]/[MediaBridge]): a `video` element's source, a
+     * fetched manifest, an XHR. The MIME type is checked first (an extensionless HLS/DASH
+     * endpoint often only says so in its Content-Type), then the URL. It then joins the same
+     * [collect] path as a sniffed request, so the progressive grace window and the announce gate
+     * still apply.
+     */
+    fun onHint(url: String, mime: String?) {
+        if (url.isEmpty()) return
+        val kind = MediaMimeType.kindOf(mime, url) ?: MediaUrlClassifier.classify(url)
+        if (kind !in COLLECTED) return
+        collect(StreamCandidate(url, kind, seq.incrementAndGet()))
+    }
+
+    /**
      * @param headers what the WebView reported sending for this request (Referer, Origin, …).
      * @param isForMainFrame a top-level navigation: a progressive file waits for its commit.
      */
@@ -125,6 +139,16 @@ class StreamSniffer(
         }
         if (!announced.add(key)) return
         onStreamAvailable(key)
+    }
+
+    /**
+     * The player could not play [key] (a 403, a dead CDN) and handed control back without the
+     * page's own player taking over. Releasing the key lets a later announce for the same stream
+     * try again — otherwise the first failure burned it for the rest of the page. The announce
+     * cooldown still applies, so the retry cannot hammer a broken URL.
+     */
+    fun releaseAnnouncement(key: String) {
+        announced.remove(key)
     }
 
     fun hasStream(): Boolean = candidates.any { it.kind in PLAYABLE }

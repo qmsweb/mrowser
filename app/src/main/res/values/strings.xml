@@ -5,6 +5,11 @@
     <string name="back">رجوع</string>
     <string name="reload">إعادة تحميل</string>
     <string name="play_synced">تشغيل متزامن</string>
+    <string name="page_control_play">تشغيل</string>
+    <string name="page_control_pause">إيقاف مؤقت</string>
+    <string name="page_control_back10">‑١٠ ث</string>
+    <string name="page_control_exit">خروج</string>
+    <string name="page_control_hint">استخدم أزرار التحكم أو زر التشغيل في الريموت.</string>
     <string name="home">الرئيسية</string>
     <string name="add_favorite">أضف إلى المفضلة</string>
     <string name="remove_favorite">أُزيل من المفضلة</string>

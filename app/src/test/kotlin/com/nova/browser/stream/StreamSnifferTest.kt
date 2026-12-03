@@ -154,4 +154,34 @@ class StreamSnifferTest {
         s.onRequest("https://cdn.net/master.m3u8", isForMainFrame = true)
         assertEquals(1, announced)
     }
+
+    @Test fun `a bridge hint with an hls mime announces an extensionless stream`() {
+        val s = sniffer()
+        s.onPageStarted("https://site.net/watch")
+        s.onHint("https://cdn.net/live", "application/x-mpegURL")
+        assertEquals(1, announced)
+        assertTrue(s.hasStream())
+    }
+
+    @Test fun `a bridge hint for a progressive file keeps the grace window`() {
+        val s = sniffer()
+        s.onPageStarted("https://site.net/watch")
+        s.onHint("https://cdn.net/movie.mp4", "video/mp4")
+        assertEquals(0, announced)
+        assertTrue(s.hasStream())
+        runPending()
+        assertEquals(1, announced)
+    }
+
+    @Test fun `releaseAnnouncement lets a failed stream be announced again after the cooldown`() {
+        val s = sniffer()
+        s.onPageStarted("https://site.net/watch")
+        s.onRequest("https://cdn.net/master.m3u8")
+        assertEquals(1, announced)
+        s.releaseAnnouncement(StreamKey.of("https://cdn.net/master.m3u8"))
+        // The cooldown is real time, so wait it out rather than fake the clock.
+        Thread.sleep(StreamSniffer.ANNOUNCE_COOLDOWN_MS + 100)
+        s.onRequest("https://cdn.net/master.m3u8?token=2")
+        assertEquals(2, announced)
+    }
 }

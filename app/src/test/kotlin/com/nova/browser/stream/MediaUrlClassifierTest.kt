@@ -49,6 +49,29 @@ class MediaUrlClassifierTest {
         assertEquals(MediaKind.OTHER, MediaUrlClassifier.classify("https://x.net/page.html"))
     }
 
+    @Test fun `classifies extensionless hls markers in the path or query`() {
+        assertEquals(MediaKind.MANIFEST_HLS, MediaUrlClassifier.classify("https://x.net/live?format=m3u8"))
+        assertEquals(MediaKind.MANIFEST_HLS, MediaUrlClassifier.classify("https://x.net/hls/manifest?token=abc"))
+        assertEquals(MediaKind.MANIFEST_HLS, MediaUrlClassifier.classify("https://x.net/play?type=playlist.m3u&id=7"))
+        assertEquals(MediaKind.MANIFEST_HLS, MediaUrlClassifier.classify("https://x.net/playlist.m3u"))
+        assertEquals(MediaKind.MANIFEST_HLS, MediaUrlClassifier.classify("https://x.net/hls/master?channel=mbc3"))
+    }
+
+    @Test fun `classifies extensionless dash markers in the path or query`() {
+        assertEquals(MediaKind.MANIFEST_DASH, MediaUrlClassifier.classify("https://x.net/live?format=mpd"))
+        assertEquals(MediaKind.MANIFEST_DASH, MediaUrlClassifier.classify("https://x.net/dash/manifest?type=mpd&token=abc"))
+        assertEquals(MediaKind.MANIFEST_DASH, MediaUrlClassifier.classify("https://x.net/dash/manifest?token=abc"))
+    }
+
+    @Test fun `marker words never loosen the segment or file rules`() {
+        // A real segment keeps its own kind even under an hls-looking path.
+        assertEquals(MediaKind.SEGMENT, MediaUrlClassifier.classify("https://x.net/hls/seg1.ts"))
+        assertEquals(MediaKind.SEGMENT, MediaUrlClassifier.classify("https://x.net/hls/init.mp4"))
+        // Extension rules still win for whole files and ordinary pages.
+        assertEquals(MediaKind.PROGRESSIVE, MediaUrlClassifier.classify("https://x.net/movie.mp4?format=m3u8"))
+        assertEquals(MediaKind.OTHER, MediaUrlClassifier.classify("https://x.net/jumped?x=1"))
+    }
+
     @Test fun `flags ad hosts including subdomains`() {
         assertTrue(MediaUrlClassifier.isAdHost("https://pubads.g.doubleclick.net/x.m3u8"))
         assertTrue(MediaUrlClassifier.isAdHost("https://googlesyndication.com/a"))

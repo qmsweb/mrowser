@@ -31,9 +31,11 @@ import android.webkit.URLUtil
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
+import android.widget.Button
 import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import java.io.File
@@ -79,6 +81,8 @@ import com.nova.browser.home.WatchView
 import com.nova.browser.player.PlayerActivity
 import com.nova.browser.remote.RemoteLink
 import com.nova.browser.remote.RemoteLinkDialog
+import com.nova.browser.stream.MediaBridge
+import com.nova.browser.stream.MediaProbe
 import com.nova.browser.stream.PlaybackRequest
 import com.nova.browser.stream.SniffingWebViewClient
 import com.nova.browser.stream.StreamKey
@@ -105,6 +109,7 @@ import com.nova.browser.web.PageLoadEvent
 import com.nova.browser.web.PageLoadEvents
 import com.nova.browser.web.PageLoadState
 import com.nova.browser.web.PageMenu
+import com.nova.browser.web.PageVideoJs
 import com.nova.browser.web.PageZoom
 import com.nova.browser.web.RegistrableDomain
 import com.nova.browser.web.SiteSettings
@@ -147,6 +152,13 @@ class MainActivity : Activity() {
     private lateinit var downloadsView: DownloadsView
     private lateinit var downloadsButton: DownloadsButton
     private lateinit var pageMenu: PageMenu
+    private lateinit var mediaBridge: MediaBridge
+
+    /** The on-screen controls for the page's own player (pagePlayback / HTML5 fullscreen). */
+    private lateinit var pageControls: LinearLayout
+    private lateinit var pageToggleButton: Button
+    private lateinit var pageBack10Button: Button
+    private lateinit var pageExitButton: Button
 
     /** The last poll, so the chip can be redrawn when an overlay closes or the done line ends. */
     private var lastDownloads: DownloadsSnapshot? = null
@@ -197,6 +209,7 @@ class MainActivity : Activity() {
     private lateinit var webClient: SniffingWebViewClient
     private val uiHandler = Handler(Looper.getMainLooper())
     private val chipHideRunnable = Runnable { playChip.visibility = View.GONE }
+    private val pageControlsHideRunnable = Runnable { hidePageControls() }
 
     private lateinit var loadingLine: View
     private var loadState = PageLoadState()
@@ -308,6 +321,7 @@ class MainActivity : Activity() {
             crashedUrl = webView.url.orEmpty()
             rendererKilled = !crashed
             webViewGone = true
+            if (::mediaBridge.isInitialized) mediaBridge.close()
             uiHandler.removeCallbacksAndMessages(null)
             emptyPageCheck = null
             (webView.parent as? ViewGroup)?.removeView(webView)
@@ -340,6 +354,10 @@ class MainActivity : Activity() {
         settingsView = findViewById(R.id.settingsView)
         downloadsView = findViewById(R.id.downloadsView)
         pageErrorView = findViewById(R.id.pageErrorView)
+        pageControls = findViewById(R.id.pageControls)
+        pageToggleButton = findViewById(R.id.pageToggleButton)
+        pageBack10Button = findViewById(R.id.pageBack10Button)
+        pageExitButton = findViewById(R.id.pageExitButton)
         val bar = findViewById<View>(R.id.chromeBar)
         val backButton = findViewById<ImageButton>(R.id.backButton)
         val reloadButton = findViewById<ImageButton>(R.id.reloadButton)
@@ -415,6 +433,10 @@ class MainActivity : Activity() {
             schedule = { delayMs, task -> uiHandler.postDelayed(task, delayMs) }
         )
         handoff = HandoffController(this, sniffer)
+        // The script-detected path: the page's own fetch/XHR/video traffic reports here. Before
+        // the first load, so a page that fetches its manifest immediately is still covered.
+        mediaBridge = MediaBridge(sniffer)
+        webView.addJavascriptInterface(mediaBridge, MediaProbe.BRIDGE)
 
         externalLinks = ExternalIntentLauncher(
             context = this,
@@ -431,6 +453,7 @@ class MainActivity : Activity() {
                 // this page's and should show its chip as usual.
                 pagePlayback = false
                 lastHandoffKey = null
+                hidePageControls()
                 // onPageStarted: a new page may offer downloads again (a download never commits)
                 downloadOffers.reset()
                 pageMenu.onNavigate(url)
@@ -441,6 +464,7 @@ class MainActivity : Activity() {
             onLoaded = { url ->
                 applyLoad(PageLoadEvent.Finished)
                 applyZoomFor(url)
+                if (isWebUrl(url)) injectMediaProbe()
                 when (httpErrorAction) {
                     PageError.HttpErrorAction.IGNORE -> Unit
                     // no body: Chromium has put its own error page up, which no script can read
@@ -473,8 +497,8 @@ class MainActivity : Activity() {
         chromeClient = BrowserWebChromeClient(
             activity = this,
             container = layout,
-            onEnter = { pageMenu.dismiss(); chrome.dismiss(); playChip.visibility = View.GONE; refreshDownloadChip(); layout.invalidate() },
-            onExit = { refreshDownloadChip(); layout.invalidate() },
+            onEnter = { pageMenu.dismiss(); chrome.dismiss(); playChip.visibility = View.GONE; hidePageControls(); refreshDownloadChip(); layout.invalidate() },
+            onExit = { hidePageControls(); refreshDownloadChip(); layout.invalidate() },
             onTitle = { url, title -> recordHistory(url, title) },
             onPopupBlocked = { Toast.makeText(this, R.string.popup_blocked, Toast.LENGTH_SHORT).show() },
             isBlockedPopup = { url -> adBlocker.isBlockedPopup(url) },
@@ -530,7 +554,7 @@ class MainActivity : Activity() {
         layout.cursor = cursor
         layout.chrome = chrome
         layout.playChip = playChip
-        layout.onChipClick = { handoff.play() }
+        layout.onChipClick = { playFromChip() }
         layout.downloadChip = downloadChip
         layout.onDownloadChipClick = { showDownloads(fromHome = false) }
         // The user's own click on the page may ask for a file again after a Cancel, and may switch
@@ -646,7 +670,10 @@ class MainActivity : Activity() {
         pageMenu = PageMenu(
             anchor = bar,
             sourcesFor = { sniffer.allPlayable() },
-            onSource = { request -> handoff.playSelected(request) },
+            onSource = { request ->
+                lastHandoffKey = StreamKey.of(request.url)
+                handoff.playSelected(request)
+            },
             desktopFor = { site ->
                 val s = settings.get()
                 SiteSettings.wantsDesktop(site, s.desktopByDefault, s.desktopOverride)
@@ -669,6 +696,20 @@ class MainActivity : Activity() {
             if (site == null) Toast.makeText(this, R.string.page_menu_no_page, Toast.LENGTH_SHORT).show()
             else pageMenu.show(site)
         }
+        pageToggleButton.setOnClickListener {
+            if (webViewGone || isDestroyed) return@setOnClickListener
+            webView.evaluateJavascript(PageVideoJs.toggle()) { result ->
+                if (!isDestroyed && !webViewGone) updatePageToggleLabel(pageVideoState(result))
+            }
+            showPageControls()
+        }
+        pageBack10Button.setOnClickListener {
+            if (!webViewGone && !isDestroyed) {
+                webView.evaluateJavascript(PageVideoJs.seekBy(-10), null)
+            }
+            showPageControls()
+        }
+        pageExitButton.setOnClickListener { exitPagePlayback() }
         favoriteButton.setOnClickListener {
             toggleCurrentFavorite()
             chrome.onInteracted()
@@ -744,6 +785,7 @@ class MainActivity : Activity() {
     private fun hideAllOverlays() {
         pageMenu.dismiss()
         chrome.dismiss()
+        hidePageControls()
         homeView.hide()
         historyView.hide()
         watchView.hide()
@@ -924,6 +966,7 @@ class MainActivity : Activity() {
     /** Every app-initiated reload: as [loadPage], with the agent the page's site wants now. */
     private fun reloadPage(url: String? = webView.url) {
         pagePlayback = false
+        hidePageControls()
         layout.showCursor()
         if (url != null) webClient.expectNavigation(url)
         applyUserAgent(wantsDesktop(url))
@@ -1235,6 +1278,18 @@ class MainActivity : Activity() {
                 // be mistaken for a new channel and steal the screen back within a few seconds.
                 suppressAutoOpenUntil = System.currentTimeMillis() + PAGE_PLAYBACK_SUPPRESS_MS
                 hidePagePlaybackOverlays()
+                // The site's player is now the only UI on screen: show the controls once, focused,
+                // so the user discovers pause/seek/exit before the auto-hide.
+                showPageControls(focusToggle = true)
+                return
+            }
+            // The player failed before it ever played (a 403, a dead CDN) and the page is still
+            // the page. Release the announced key so the same best stream may be announced
+            // again; the cooldown in StreamSniffer still keeps retries from hammering it.
+            if (resultCode == RESULT_CANCELED) {
+                val key = lastHandoffKey
+                val best = sniffer.bestRequest()?.url?.let { StreamKey.of(it) }
+                if (key != null && best == key) sniffer.releaseAnnouncement(key)
             }
             return
         }
@@ -1248,6 +1303,78 @@ class MainActivity : Activity() {
         uiHandler.removeCallbacks(chipHideRunnable)
         playChip.visibility = View.GONE
         layout.hideCursor()
+    }
+
+    /**
+     * The on-screen controls for the page's own player. Summoned by any D-pad/MENU press while
+     * pagePlayback or HTML5 fullscreen is active, and after returning from the player with
+     * "continue in page". They take focus only on demand ([focusToggle]): a D-pad press merely
+     * reveals the bar so the cursor still reaches the site's own player, while hiding returns
+     * focus to the page if the bar had it, so BACK keeps its normal chain.
+     */
+    private fun showPageControls(focusToggle: Boolean = false) {
+        if (webViewGone || isDestroyed) return
+        pageControls.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+        pageControls.visibility = View.VISIBLE
+        refreshPageControls()
+        if (focusToggle) {
+            pageToggleButton.requestFocus()
+            // Before the first layout pass requestFocus can no-op; try again once it is posted.
+            pageControls.post {
+                if (pageControls.visibility == View.VISIBLE && !pageControls.hasFocus()) {
+                    pageToggleButton.requestFocus()
+                }
+            }
+        }
+        uiHandler.removeCallbacks(pageControlsHideRunnable)
+        uiHandler.postDelayed(pageControlsHideRunnable, PAGE_CONTROLS_TIMEOUT_MS)
+    }
+
+    private fun hidePageControls() {
+        uiHandler.removeCallbacks(pageControlsHideRunnable)
+        if (!::pageControls.isInitialized || pageControls.visibility != View.VISIBLE) return
+        val hadFocus = pageControls.hasFocus()
+        pageControls.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        pageControls.visibility = View.GONE
+        // BACK must reach CursorLayout (fullscreen exit / history / close-tab), not a focus
+        // target that has just disappeared.
+        if (hadFocus && !webViewGone && !overlayVisible()) layout.requestFocus()
+    }
+
+    /** Keeps the toggle's label in step with the page's own player. */
+    private fun refreshPageControls() {
+        if (webViewGone || isDestroyed || !::pageToggleButton.isInitialized) return
+        webView.evaluateJavascript(PageVideoJs.state()) { result ->
+            if (isDestroyed || webViewGone) return@evaluateJavascript
+            updatePageToggleLabel(pageVideoState(result))
+        }
+    }
+
+    /** evaluateJavascript hands a string back JSON-quoted ("playing"). */
+    private fun pageVideoState(result: String?): String? = result?.trim()?.trim('"')
+
+    private fun updatePageToggleLabel(state: String?) {
+        pageToggleButton.setText(
+            if (state == "playing") R.string.page_control_pause else R.string.page_control_play
+        )
+    }
+
+    /**
+     * The on-screen Exit: leave HTML5 fullscreen if that is what is up, else drop the site's
+     * player fallback and hand the normal browser back (cursor, chrome bar, page chips).
+     */
+    private fun exitPagePlayback() {
+        if (chromeClient.isFullscreen) {
+            chromeClient.exitIfFullscreen()
+            hidePageControls()
+            return
+        }
+        pagePlayback = false
+        refreshPageControls()
+        hidePageControls()
+        layout.showCursor()
+        chrome.requestReveal(atTop = true)
+        refreshDownloadChip()
     }
 
     /**
@@ -1445,6 +1572,30 @@ class MainActivity : Activity() {
         uiHandler.postDelayed(chipHideRunnable, CHIP_TIMEOUT_MS)
     }
 
+    /**
+     * The user pressed the play chip. Normally that is the handoff; with no candidate known
+     * (the chip is stale, or the page built its player after the load event) inject the probe
+     * once more and give it a moment to report before handing off.
+     */
+    private fun playFromChip() {
+        val request = sniffer.bestRequest()
+        if (request == null) {
+            injectMediaProbe()
+            uiHandler.postDelayed({
+                if (!isDestroyed && !webViewGone) handoff.play()
+            }, PROBE_RETRY_DELAY_MS)
+            return
+        }
+        lastHandoffKey = StreamKey.of(request.url)
+        handoff.play()
+    }
+
+    /** Injects [MediaProbe] into the current document; its own guard makes a repeat a no-op. */
+    private fun injectMediaProbe() {
+        if (isDestroyed || webViewGone) return
+        webView.evaluateJavascript(MediaProbe.script(), null)
+    }
+
     private fun isFavorite(url: String): Boolean = favorites.findAll().any { it.url == url }
 
     /** Star button: add the current page if absent, remove it if already saved. */
@@ -1508,6 +1659,7 @@ class MainActivity : Activity() {
 
     override fun onStop() {
         super.onStop()
+        hidePageControls()
         // The LAN server must not outlive the dialog that explains it.
         if (remoteDialog?.isShowing == true) remoteDialog?.dismiss()
         remoteDialog = null
@@ -1561,8 +1713,10 @@ class MainActivity : Activity() {
         updateIo.shutdownNow()
         catalogIo.shutdownNow()
         uiHandler.removeCallbacks(loadTimeout)
+        uiHandler.removeCallbacks(pageControlsHideRunnable)
         cancelEmptyPageCheck()
         loadingLine.animate().cancel()
+        if (::mediaBridge.isInitialized) mediaBridge.close()
         if (::downloads.isInitialized) downloads.stop()
         uiHandler.removeCallbacks(downloadDoneEnd)
         if (::pageMenu.isInitialized) pageMenu.dismiss()
@@ -1590,6 +1744,44 @@ class MainActivity : Activity() {
         ServiceWorkerController.getInstance().setServiceWorkerClient(null)
     }
 
+    /** Keys handled by the page-player controls: media keys toggle, D-pad/MENU summons them. */
+    private fun handlePagePlaybackKey(event: KeyEvent): Boolean {
+        when (event.keyCode) {
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+            KeyEvent.KEYCODE_MEDIA_PLAY,
+            KeyEvent.KEYCODE_MEDIA_PAUSE,
+            KeyEvent.KEYCODE_HEADSETHOOK -> {
+                if (event.action == KeyEvent.ACTION_DOWN) {
+                    if (!webViewGone && !isDestroyed) {
+                        webView.evaluateJavascript(PageVideoJs.toggle()) { result ->
+                            if (!isDestroyed && !webViewGone) updatePageToggleLabel(pageVideoState(result))
+                        }
+                    }
+                    showPageControls()
+                }
+                return true
+            }
+            KeyEvent.KEYCODE_DPAD_UP,
+            KeyEvent.KEYCODE_DPAD_DOWN,
+            KeyEvent.KEYCODE_DPAD_LEFT,
+            KeyEvent.KEYCODE_DPAD_RIGHT,
+            KeyEvent.KEYCODE_DPAD_CENTER,
+            KeyEvent.KEYCODE_ENTER -> {
+                if (event.action == KeyEvent.ACTION_DOWN) showPageControls()
+                return false
+            }
+            KeyEvent.KEYCODE_MENU -> {
+                if (event.action == KeyEvent.ACTION_DOWN) showPageControls(focusToggle = true)
+                return false
+            }
+            KeyEvent.KEYCODE_BACK -> {
+                if (event.action == KeyEvent.ACTION_DOWN) hidePageControls()
+                return false
+            }
+        }
+        return false
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         // Recovery: focus can be lost outright (intermittent on the overlays), or land
         // in the wrong subtree — destroying the focused view sends the window's fallback
@@ -1597,6 +1789,8 @@ class MainActivity : Activity() {
         // overlay and turns the D-pad into the hidden cursor. Either way the user is
         // stuck, so re-seat focus where it belongs and swallow this one press.
         if (webViewGone) return true // the renderer died and recreate() is under way: drive nothing
+        val pagePlayerActive = pagePlayback || (::chromeClient.isInitialized && chromeClient.isFullscreen)
+        if (pagePlayerActive && handlePagePlaybackKey(event)) return true
         if (event.action == KeyEvent.ACTION_DOWN) {
             val target = OverlayFocus.recoveryTarget(
                 settingsVisible = settingsView.visibility == View.VISIBLE,
@@ -1628,6 +1822,7 @@ class MainActivity : Activity() {
     private fun zoneOf(view: View?): OverlayFocus.Zone {
         var v: View? = view
         while (v != null) {
+            if (::pageControls.isInitialized && v === pageControls) return OverlayFocus.Zone.PAGE
             when (v) {
                 settingsView -> return OverlayFocus.Zone.SETTINGS
                 historyView -> return OverlayFocus.Zone.HISTORY
@@ -1708,6 +1903,8 @@ class MainActivity : Activity() {
         private const val CHIP_TIMEOUT_MS = 30_000L
         private const val CHIP_DONE_MS = 5_000L
         private const val PAGE_PLAYBACK_SUPPRESS_MS = 6_000L
+        private const val PAGE_CONTROLS_TIMEOUT_MS = 7_000L
+        private const val PROBE_RETRY_DELAY_MS = 600L
         private const val LINE_FADE_MS = 200L
         private const val EMPTY_PAGE_CHECK_MS = 1_000L
         private const val MAX_ERROR_FOCUS_RESEATS = 3

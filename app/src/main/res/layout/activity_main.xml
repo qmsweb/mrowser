@@ -300,4 +300,69 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:visibility="gone" />
+
+    <!-- The page-player controls. Last in the root, so it draws above CursorLayout and the
+         fullscreen custom view browser chrome adds to it. Only shown while pagePlayback or
+         HTML5 fullscreen is active, and hidden again after a few seconds. -->
+    <LinearLayout
+        android:id="@+id/pageControls"
+        android:layout_width="wrap_content"
+        android:layout_height="64dp"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="40dp"
+        android:layoutDirection="rtl"
+        android:background="@drawable/chip_bg"
+        android:elevation="10dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="8dp"
+        android:paddingEnd="8dp"
+        android:clipToPadding="false"
+        android:contentDescription="@string/page_control_hint"
+        android:visibility="gone">
+
+        <Button
+            android:id="@+id/pageToggleButton"
+            style="@style/Widget.Mrowser.Pill"
+            android:layout_width="wrap_content"
+            android:layout_height="48dp"
+            android:layout_marginStart="4dp"
+            android:layout_marginEnd="4dp"
+            android:minWidth="48dp"
+            android:nextFocusUp="@id/pageToggleButton"
+            android:nextFocusDown="@id/pageToggleButton"
+            android:nextFocusRight="@id/pageToggleButton"
+            android:stateListAnimator="@animator/bar_focus_scale"
+            android:text="@string/page_control_pause"
+            android:textSize="18sp" />
+
+        <Button
+            android:id="@+id/pageBack10Button"
+            style="@style/Widget.Mrowser.Pill"
+            android:layout_width="wrap_content"
+            android:layout_height="48dp"
+            android:layout_marginStart="4dp"
+            android:layout_marginEnd="4dp"
+            android:minWidth="48dp"
+            android:nextFocusUp="@id/pageBack10Button"
+            android:nextFocusDown="@id/pageBack10Button"
+            android:stateListAnimator="@animator/bar_focus_scale"
+            android:text="@string/page_control_back10"
+            android:textSize="18sp" />
+
+        <Button
+            android:id="@+id/pageExitButton"
+            style="@style/Widget.Mrowser.Pill"
+            android:layout_width="wrap_content"
+            android:layout_height="48dp"
+            android:layout_marginStart="4dp"
+            android:layout_marginEnd="4dp"
+            android:minWidth="48dp"
+            android:nextFocusUp="@id/pageExitButton"
+            android:nextFocusDown="@id/pageExitButton"
+            android:nextFocusLeft="@id/pageExitButton"
+            android:stateListAnimator="@animator/bar_focus_scale"
+            android:text="@string/page_control_exit"
+            android:textSize="18sp" />
+    </LinearLayout>
 </FrameLayout>

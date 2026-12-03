@@ -21,8 +21,18 @@ object MediaUrlClassifier {
     /** Same words glued to a number, as in "seg12" / "chunk0001". */
     private val SEGMENT_PREFIX = Regex("^(init|seg|segment|chunk|frag|fragment)\\d+$")
 
+    /** Path words that name a manifest when they sit beside an "hls" path segment. */
+    private val HLS_ENDPOINT_WORDS = setOf("manifest", "playlist", "master")
+
+    /** Extensionless markers, word-bounded so "format=mpd" matches but "jumped" does not. */
+    private val HLS_TOKEN = Regex("(^|[^a-z0-9])m3u8([^a-z0-9]|$)")
+    private val PLAYLIST_M3U_TOKEN = Regex("(^|[^a-z0-9])playlist\\.m3u([^a-z0-9]|$)")
+    private val DASH_TOKEN = Regex("(^|[^a-z0-9])mpd([^a-z0-9]|$)")
+    private val NON_ALNUM = Regex("[^a-z0-9]+")
+
     fun classify(url: String): MediaKind {
         val path = url.substringBefore('?').substringBefore('#').lowercase()
+        val query = url.substringAfter('?', "").substringBefore('#').lowercase()
         return when {
             path.endsWith(".m3u8") -> MediaKind.MANIFEST_HLS
             path.endsWith(".mpd") -> MediaKind.MANIFEST_DASH
@@ -30,8 +40,29 @@ object MediaUrlClassifier {
             path.endsWith(".ts") || path.endsWith(".m4s") -> MediaKind.SEGMENT
             PROGRESSIVE_EXTENSIONS.any { path.endsWith(it) } ->
                 if (isSegmentLike(path)) MediaKind.SEGMENT else MediaKind.PROGRESSIVE
+            // Extensionless endpoints (hls.js/dash.js often request /manifest?token=… or
+            // /live?format=m3u8). Checked only after every extension rule above, so a real
+            // segment or progressive file keeps its own classification.
+            hasHlsMarker(path, query) -> MediaKind.MANIFEST_HLS
+            hasDashMarker(path, query) -> MediaKind.MANIFEST_DASH
             else -> MediaKind.OTHER
         }
+    }
+
+    /** Extensionless HLS: a marker token, or an "hls" path segment beside a manifest word. */
+    private fun hasHlsMarker(path: String, query: String): Boolean {
+        val haystack = "$path $query"
+        if (HLS_TOKEN.containsMatchIn(haystack) || PLAYLIST_M3U_TOKEN.containsMatchIn(haystack)) return true
+        // /hls/manifest?token=… names neither m3u8 nor mpd; the path shape is the marker.
+        val words = path.split(NON_ALNUM).filter { it.isNotEmpty() }
+        return "hls" in words && words.any { it in HLS_ENDPOINT_WORDS }
+    }
+
+    private fun hasDashMarker(path: String, query: String): Boolean {
+        if (DASH_TOKEN.containsMatchIn("$path $query")) return true
+        // /dash/manifest?token=… names no mpd; the path shape is the marker, as for HLS.
+        val words = path.split(NON_ALNUM).filter { it.isNotEmpty() }
+        return "dash" in words && words.any { it in HLS_ENDPOINT_WORDS }
     }
 
     /**
@@ -44,7 +75,7 @@ object MediaUrlClassifier {
         val name = path.substringAfterLast('/').substringBeforeLast('.')
         if (name.isEmpty()) return false
         if (name.all { it.isDigit() }) return true
-        val words = name.split(Regex("[^a-z0-9]+")).filter { it.isNotEmpty() }
+        val words = name.split(NON_ALNUM).filter { it.isNotEmpty() }
         if (words.any { it in SEGMENT_WORDS || SEGMENT_PREFIX.matches(it) }) return true
         // A zero-padded trailing number is a segment index; a plain one could be a year or a height.
         val last = words.lastOrNull() ?: return false

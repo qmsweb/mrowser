@@ -34,6 +34,7 @@
         android:banner="@drawable/banner"
         android:allowBackup="false"
         android:usesCleartextTraffic="true"
+        android:supportsRtl="true"
         android:largeHeap="true"
         android:theme="@android:style/Theme.Material.NoActionBar">
         <activity

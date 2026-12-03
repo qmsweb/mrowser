@@ -26,20 +26,20 @@ val keystore = Properties().apply {
 val hasKeystore = listOf("storeFile", "storePassword", "keyAlias", "keyPassword").all { !keystore.getProperty(it).isNullOrBlank() }
 
 android {
-    namespace = "com.ipvio.stream"
+    namespace = "com.onetv.player"
     compileSdk {
         version = release(37)
     }
 
     defaultConfig {
-        applicationId = "com.ipvio.stream"
+        applicationId = "com.onetv.player"
         minSdk = 24
         targetSdk = 37
         // Raise both for every release; the GitHub release tag must match versionName (e.g. tag "v1.1").
         versionCode = 20
         versionName = "1.5.4"
         // Name under the icon; the debug build overrides it (see buildTypes)
-        manifestPlaceholders["appLabel"] = "IPVIO Stream"
+        manifestPlaceholders["appLabel"] = "ONE TV"
 
         buildConfigField("String", "TMDB_KEY", "\"${secret("TMDB_KEY")}\"")
         buildConfigField("String", "OMDB_KEY", "\"${secret("OMDB_KEY")}\"")
@@ -63,7 +63,7 @@ android {
         // is not overwritten. Both apps can be installed side by side (own data, own name).
         debug {
             applicationIdSuffix = ".test"
-            manifestPlaceholders["appLabel"] = "IPVIO Stream"
+            manifestPlaceholders["appLabel"] = "ONE TV"
         }
         release {
             if (hasKeystore) signingConfig = signingConfigs.getByName("release")

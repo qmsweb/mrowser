@@ -5,8 +5,8 @@
 -keep class androidx.media3.decoder.ffmpeg.** { *; }
 
 # The app's own code stays exactly as written (T-024): R8 does not remove, rename or optimize anything in
-# com.ipvio.**. R8 runs over the whole app; this rule limits its work to the libraries.
--keep class com.ipvio.** { *; }
+# com.onetv.player.**. R8 runs over the whole app; this rule limits its work to the libraries.
+-keep class com.onetv.player.** { *; }
 
 # No renaming and no repackaging (T-024). With AGP 9.x and the library-only package scope, R8 moved renamed
 # subclasses of kotlin.text into another package, which made a package-private superclass inaccessible

@@ -40,6 +40,8 @@ import androidx.media3.ui.TrackSelectionDialogBuilder
 import com.nova.browser.R
 import com.nova.browser.data.JsonSettingsStore
 import com.nova.browser.data.SettingsRepository
+import com.nova.browser.data.WatchEntry
+import com.nova.browser.data.WatchStore
 import com.nova.browser.stream.MediaMimeType
 import com.nova.browser.stream.PlaybackRequest
 import com.nova.browser.web.DesktopUserAgent
@@ -125,7 +127,10 @@ class PlayerActivity : Activity() {
 
         // A live stream must always start at its edge, so the item is set without a start
         // position; a VOD's saved position is applied once the timeline proves it is not live.
-        initialStartMs = resumePositions.startFor(loaded.url)
+        // A continue-watching replay passes its position explicitly (it may be older than the
+        // in-memory resume entry), and the in-memory resume is the fallback for a plain handoff.
+        initialStartMs = intent.getLongExtra(EXTRA_START_MS, 0L).takeIf { it > 0L }
+            ?: resumePositions.startFor(loaded.url)
         originalModeId = window.attributes.preferredDisplayModeId
 
         showDelay(findViewById(R.id.subSyncValue), 0L)
@@ -220,8 +225,12 @@ class PlayerActivity : Activity() {
                         detectLive()
                         applyInitialPosition()
                     }
-                    // Played to the end: the next open starts over.
-                    Player.STATE_ENDED -> request?.let { resumePositions.clear(it.url) }
+                    // Played to the end: the next open starts over, and the stream leaves the
+                    // continue-watching list (it is done, not resumable).
+                    Player.STATE_ENDED -> request?.let {
+                        resumePositions.clear(it.url)
+                        WatchStore.of(this@PlayerActivity).remove(it.url)
+                    }
                 }
             }
 
@@ -588,12 +597,34 @@ class PlayerActivity : Activity() {
         // known to be live must not come back.
         if (live) {
             resumePositions.clear(url)
+            WatchStore.of(this).remove(url)
             return
         }
         // No timeline yet (left while still loading, or failed before it loaded): nothing is
         // known about this stream, so keep whatever was saved rather than forget it.
         if (p.duration == C.TIME_UNSET) return
         resumePositions.record(url, p.currentPosition, p.duration, p.isCurrentMediaItemLive)
+        // The durable list follows the in-memory one: a stream worth resuming is recorded,
+        // anything else (finished, too early, or live) is removed.
+        val resumable = !p.isCurrentMediaItemLive && p.duration > 0 &&
+            p.currentPosition >= ResumePositions.MIN_POSITION_MS &&
+            p.currentPosition < p.duration - ResumePositions.END_MARGIN_MS
+        val watch = WatchStore.of(this)
+        if (resumable) {
+            val loaded = request ?: return
+            watch.record(
+                WatchEntry(
+                    url = url,
+                    title = loaded.title,
+                    requestJson = loaded.toJson(),
+                    positionMs = p.currentPosition,
+                    durationMs = p.duration,
+                    updatedAt = System.currentTimeMillis()
+                )
+            )
+        } else {
+            watch.remove(url)
+        }
     }
 
     override fun onDestroy() {
@@ -612,6 +643,8 @@ class PlayerActivity : Activity() {
     companion object {
         const val EXTRA_REQUEST = "mrowser.request"
         const val EXTRA_ALTERNATIVES = "mrowser.alternatives"
+        /** Where to start this stream, overriding the in-memory resume position (continue watching). */
+        const val EXTRA_START_MS = "mrowser.startMs"
         /** "Continue in page": finish without tearing the browser's page down. */
         const val EXTRA_RESUME_PAGE = "mrowser.resumePage"
         private const val STEP_MS = 500L

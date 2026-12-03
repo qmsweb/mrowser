@@ -1,7 +1,7 @@
 package com.nova.browser.home
 
 /**
- * Pure focus-recovery rule for the four overlays, the page-error screen and the
+ * Pure focus-recovery rule for the five overlays, the page-error screen and the
  * page behind them.
  *
  * D-pad focus search is window-global and the root layout's first focusable child
@@ -15,7 +15,7 @@ package com.nova.browser.home
 object OverlayFocus {
 
     /** A view tree D-pad focus can sit in. [NONE] is "nothing focused at all". */
-    enum class Zone { SETTINGS, HISTORY, DOWNLOADS, HOME, ERROR, PAGE, NONE }
+    enum class Zone { SETTINGS, HISTORY, WATCH, DOWNLOADS, HOME, ERROR, PAGE, NONE }
 
     /**
      * The zone that should own focus for what is on screen, or null when [focus]
@@ -23,13 +23,14 @@ object OverlayFocus {
      *
      * Overlays are focus-modal (only one is ever visible), but the flags are ranked
      * so a transient double-visible state still resolves the same way every time:
-     * settings, history, downloads, home.
+     * settings, history, watch, downloads, home.
      * The error screen ([com.nova.browser.web.PageErrorView]) stands in for the page, so
      * it ranks below every overlay and above the page.
      */
     fun recoveryTarget(
         settingsVisible: Boolean,
         historyVisible: Boolean,
+        watchVisible: Boolean,
         downloadsVisible: Boolean,
         homeVisible: Boolean,
         errorVisible: Boolean,
@@ -38,6 +39,7 @@ object OverlayFocus {
         val owner = when {
             settingsVisible -> Zone.SETTINGS
             historyVisible -> Zone.HISTORY
+            watchVisible -> Zone.WATCH
             downloadsVisible -> Zone.DOWNLOADS
             homeVisible -> Zone.HOME
             errorVisible -> Zone.ERROR

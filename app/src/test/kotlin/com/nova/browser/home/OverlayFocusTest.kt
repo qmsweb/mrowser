@@ -10,6 +10,7 @@ class OverlayFocusTest {
     private fun target(
         settings: Boolean = false,
         history: Boolean = false,
+        watch: Boolean = false,
         downloads: Boolean = false,
         home: Boolean = false,
         error: Boolean = false,
@@ -17,6 +18,7 @@ class OverlayFocusTest {
     ) = OverlayFocus.recoveryTarget(
         settingsVisible = settings,
         historyVisible = history,
+        watchVisible = watch,
         downloadsVisible = downloads,
         homeVisible = home,
         errorVisible = error,
@@ -37,6 +39,7 @@ class OverlayFocusTest {
         assertEquals(Zone.HOME, target(home = true, focus = Zone.NONE))
         assertEquals(Zone.HISTORY, target(history = true, focus = Zone.NONE))
         assertEquals(Zone.SETTINGS, target(settings = true, focus = Zone.NONE))
+        assertEquals(Zone.WATCH, target(watch = true, focus = Zone.NONE))
     }
 
     @Test fun `lost focus while browsing is re-seated on the page`() {
@@ -74,8 +77,9 @@ class OverlayFocusTest {
         assertEquals(
             OverlayFocus.Zone.ERROR,
             OverlayFocus.recoveryTarget(
-                settingsVisible = false, historyVisible = false, downloadsVisible = false,
-                homeVisible = false, errorVisible = true, focus = OverlayFocus.Zone.PAGE
+                settingsVisible = false, historyVisible = false, watchVisible = false,
+                downloadsVisible = false, homeVisible = false, errorVisible = true,
+                focus = OverlayFocus.Zone.PAGE
             )
         )
 
@@ -83,8 +87,9 @@ class OverlayFocusTest {
         assertEquals(
             OverlayFocus.Zone.HOME,
             OverlayFocus.recoveryTarget(
-                settingsVisible = false, historyVisible = false, downloadsVisible = false,
-                homeVisible = true, errorVisible = true, focus = OverlayFocus.Zone.ERROR
+                settingsVisible = false, historyVisible = false, watchVisible = false,
+                downloadsVisible = false, homeVisible = true, errorVisible = true,
+                focus = OverlayFocus.Zone.ERROR
             )
         )
 
@@ -106,6 +111,12 @@ class OverlayFocusTest {
 
     @Test fun `focus already in downloads needs no recovery`() =
         assertNull(target(downloads = true, focus = Zone.DOWNLOADS))
+
+    @Test fun `the watch page owns focus while it is up`() =
+        assertEquals(Zone.WATCH, target(watch = true, focus = Zone.PAGE))
+
+    @Test fun `focus already in watch needs no recovery`() =
+        assertNull(target(watch = true, focus = Zone.WATCH))
 
     @Test fun `downloads ranks below settings and history, above home and the error screen`() {
         assertEquals(Zone.HISTORY, target(history = true, downloads = true, focus = Zone.DOWNLOADS))

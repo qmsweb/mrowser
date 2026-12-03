@@ -2,9 +2,11 @@ package com.nova.browser.stream
 
 import android.webkit.CookieManager
 import com.nova.browser.web.MainFrameUrl
+import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Collects media candidates for the current page (safe to call off the UI thread)
@@ -13,7 +15,7 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 class StreamSniffer(
     private val userAgent: () -> String,
-    private val onStreamAvailable: () -> Unit,
+    private val onStreamAvailable: (String) -> Unit,
     private val onCleared: () -> Unit,
     private val schedule: (Long, () -> Unit) -> Unit
 ) {
@@ -22,9 +24,16 @@ class StreamSniffer(
 
     @Volatile private var pageUrl: String = ""
 
-    // onRequest runs on WebView worker threads; compareAndSet makes the "announce once"
-    // gate atomic so two concurrent manifest requests can't both fire the handoff.
-    private val announced = AtomicBoolean(false)
+    // onRequest runs on WebView worker threads, so announcing is gated per stream key rather than
+    // per page: one HLS session requests a master playlist and then each variant's media playlist,
+    // and only the first of those should open the player. (newSetFromMap rather than
+    // ConcurrentHashMap.newKeySet, which needs API 24 and minSdk is 23.)
+    private val announced: MutableSet<String> =
+        Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
+
+    // The last announce, so a master/media pair or duplicate variants inside one HLS session
+    // cannot each open the player; a real channel switch comes later and passes.
+    private val lastAnnounceAt = AtomicLong(0L)
 
     // Bumped per page so a progressive file's pending announce, scheduled on the page that
     // saw it, cannot fire into the next one.
@@ -42,7 +51,8 @@ class StreamSniffer(
     fun onPageStarted(url: String) {
         pageUrl = url
         candidates.clear()
-        announced.set(false)
+        announced.clear()
+        lastAnnounceAt.set(0L)
         page.incrementAndGet()
         onCleared()
         val held = mainFrameFile
@@ -73,7 +83,7 @@ class StreamSniffer(
             MediaUrlClassifier.MediaKind.MANIFEST_DASH -> announce()
             // A bare .mp4 is the weakest signal there is — a page that also serves a manifest
             // may request a preview/poster clip first. Give the manifest a window to arrive and
-            // take the handoff (announce() only fires once, so the manifest simply wins).
+            // take the handoff (announce() fires once per stream, so the manifest simply wins).
             MediaUrlClassifier.MediaKind.PROGRESSIVE -> {
                 val seenOn = page.get()
                 schedule(PROGRESSIVE_GRACE_MS) { if (page.get() == seenOn) announce() }
@@ -96,8 +106,25 @@ class StreamSniffer(
         candidates.removeAll(candidates.filter { it.url == url }.toSet())
     }
 
+    /**
+     * Announces the best current stream once, passing its [StreamKey]. The cooldown keeps one HLS
+     * session's master + media playlist pair (and duplicate variants) from opening the player
+     * more than once, while a real channel switch arrives later and passes.
+     */
     private fun announce() {
-        if (hasStream() && announced.compareAndSet(false, true)) onStreamAvailable()
+        val best = StreamCandidateSelector.selectBest(candidates) ?: return
+        val key = StreamKey.of(best.url)
+        if (key in announced) return
+        val now = System.currentTimeMillis()
+        // Claim the announce slot atomically: two worker threads seeing different manifests of
+        // one session must not both pass the cooldown and open a player each.
+        while (true) {
+            val last = lastAnnounceAt.get()
+            if (now - last < ANNOUNCE_COOLDOWN_MS) return
+            if (lastAnnounceAt.compareAndSet(last, now)) break
+        }
+        if (!announced.add(key)) return
+        onStreamAvailable(key)
     }
 
     fun hasStream(): Boolean = candidates.any { it.kind in PLAYABLE }
@@ -154,6 +181,7 @@ class StreamSniffer(
 
     companion object {
         const val PROGRESSIVE_GRACE_MS = 1500L
+        const val ANNOUNCE_COOLDOWN_MS = 1200L
 
         private val PLAYABLE = setOf(
             MediaUrlClassifier.MediaKind.MANIFEST_HLS,

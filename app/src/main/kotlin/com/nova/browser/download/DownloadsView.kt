@@ -15,7 +15,7 @@ import com.nova.browser.R
 
 /**
  * The Downloads page: a heading, Clear finished and one row per download, newest first with the
- * running ones on top (the order comes from [DownloadList.visible]). The fourth overlay, focus-modal
+ * running ones on top (the order comes from [DownloadList.visible]). The fifth overlay, focus-modal
  * like History.
  *
  * [render] runs on every poll — once a second while something downloads — so it redraws the rows

@@ -31,6 +31,11 @@
     <string name="history">السجل</string>
     <string name="clear_history">مسح الكل</string>
     <string name="history_empty">لا سجل بعد — ستظهر هنا المواقع التي تزورها.</string>
+    <string name="watch_title">متابعة المشاهدة</string>
+    <string name="watch_empty">لا توجد مشاهدات مؤجلة — كل ما تشغّله في المشغّل يظهر هنا</string>
+    <string name="watch_clear">مسح الكل</string>
+    <string name="watch_remove">حذف</string>
+    <string name="watch_remaining">متبقي %1$s</string>
     <string name="exit_title">الخروج من NOVA Browser؟</string>
     <string name="exit_message">إغلاق المتصفح والعودة إلى الشاشة الرئيسية.</string>
     <string name="exit">خروج</string>
@@ -217,4 +222,16 @@
     <string name="lang_chinese">الصينية</string>
     <string name="lang_japanese">اليابانية</string>
     <string name="lang_korean">الكورية</string>
+
+    <!-- Send from phone: a QR links to a LAN page served on the TV. -->
+    <string name="remote_title">أرسل من جوالك</string>
+    <string name="remote_hint">امسح الرمز بكاميرا الجوال ثم ألصق الرابط — روابط الفيديو والبث تُشغَّل في المشغّل مباشرة</string>
+    <string name="remote_address">عنوان الفتح</string>
+    <string name="remote_scan">امسح الرمز</string>
+    <string name="remote_no_network">لا يوجد اتصال شبكة</string>
+    <string name="remote_received">تم استلام الرابط</string>
+    <string name="remote_invalid">رابط غير صالح</string>
+    <string name="remote_playing">جارٍ تشغيل البث</string>
+    <string name="remote_opening">جارٍ فتح الصفحة</string>
+    <string name="remote_close">إغلاق</string>
 </resources>

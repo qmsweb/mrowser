@@ -4,6 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.Dialog
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -51,6 +52,8 @@ import com.nova.browser.data.HistoryEntry
 import com.nova.browser.data.JsonFavoritesStore
 import com.nova.browser.data.JsonHistoryStore
 import com.nova.browser.data.JsonSettingsStore
+import com.nova.browser.data.WatchEntry
+import com.nova.browser.data.WatchStore
 import com.nova.browser.download.ChipText
 import com.nova.browser.download.DownloadConfirmDialog
 import com.nova.browser.download.DownloadFileName
@@ -72,8 +75,13 @@ import com.nova.browser.home.HistoryView
 import com.nova.browser.home.HomeView
 import com.nova.browser.home.OverlayFocus
 import com.nova.browser.home.SettingsView
+import com.nova.browser.home.WatchView
 import com.nova.browser.player.PlayerActivity
+import com.nova.browser.remote.RemoteLink
+import com.nova.browser.remote.RemoteLinkDialog
+import com.nova.browser.stream.PlaybackRequest
 import com.nova.browser.stream.SniffingWebViewClient
+import com.nova.browser.stream.StreamKey
 import com.nova.browser.stream.StreamSniffer
 import com.nova.browser.update.ByteSize
 import com.nova.browser.update.JsonUpdateStore
@@ -123,6 +131,7 @@ class MainActivity : Activity() {
     private lateinit var favorites: JsonFavoritesStore
     private lateinit var history: JsonHistoryStore
     private lateinit var historyView: HistoryView
+    private lateinit var watchView: WatchView
     private lateinit var settings: JsonSettingsStore
     private lateinit var settingsView: SettingsView
     private lateinit var pageErrorView: PageErrorView
@@ -152,6 +161,9 @@ class MainActivity : Activity() {
     /** The download confirm on screen, if any: one at a time, so a page cannot stack prompts. */
     private var downloadConfirm: AlertDialog? = null
 
+    /** The send-from-phone dialog, while it is on screen. */
+    private var remoteDialog: Dialog? = null
+
     /** After a Cancel, the same page cannot bring the confirm back: see [DownloadOfferGate]. */
     private val downloadOffers = DownloadOfferGate()
 
@@ -165,6 +177,9 @@ class MainActivity : Activity() {
     /** The same for the Downloads page: opened from home's pill, or from the bar or the chip. */
     private var downloadsFromHome = false
 
+    /** The same for the continue-watching list: opened from home's pill or from the bar. */
+    private var watchFromHome = false
+
     /** True while [showPageUrl] itself is writing the field, so the edit watcher can tell
      *  the page's URL apart from the user typing over it. */
     private var showingPageUrl = false
@@ -174,6 +189,10 @@ class MainActivity : Activity() {
     /** The player handed the stream back to the page: keep it, and keep the play chip/cursor out
      *  of the video until the user navigates again. */
     private var pagePlayback = false
+    /** The stream this page's player was last launched for, so its own refresh is not a new channel. */
+    private var lastHandoffKey: String? = null
+    /** A stream announced before this time is ignored: the page's own player resumes for a moment. */
+    private var suppressAutoOpenUntil = 0L
     private lateinit var handoff: HandoffController
     private lateinit var webClient: SniffingWebViewClient
     private val uiHandler = Handler(Looper.getMainLooper())
@@ -317,6 +336,7 @@ class MainActivity : Activity() {
         downloadChipTrailing = findViewById(R.id.downloadChipTrailing)
         homeView = findViewById(R.id.homeView)
         historyView = findViewById(R.id.historyView)
+        watchView = findViewById(R.id.watchView)
         settingsView = findViewById(R.id.settingsView)
         downloadsView = findViewById(R.id.downloadsView)
         pageErrorView = findViewById(R.id.pageErrorView)
@@ -328,7 +348,9 @@ class MainActivity : Activity() {
         adBlockIcon = findViewById(R.id.adBlockIcon)
         adBlockCount = findViewById(R.id.adBlockCount)
         val homeButton = findViewById<ImageButton>(R.id.homeButton)
+        val remoteButton = findViewById<ImageButton>(R.id.remoteButton)
         val historyButton = findViewById<ImageButton>(R.id.historyButton)
+        val watchButton = findViewById<ImageButton>(R.id.watchButton)
         downloadsButton = findViewById(R.id.downloadsButton)
         val moreButton = findViewById<ImageButton>(R.id.moreButton)
 
@@ -372,10 +394,21 @@ class MainActivity : Activity() {
 
         sniffer = StreamSniffer(
             userAgent = { webView.settings.userAgentString },
-            onStreamAvailable = {
+            onStreamAvailable = { key ->
                 runOnUiThread {
                     showChip()
-                    if (!pagePlayback && settings.get().autoOpenPlayer) handoff.play()
+                    // Auto-open off: the chip is the way in, and only a user press may hand off.
+                    if (!settings.get().autoOpenPlayer) return@runOnUiThread
+                    // "Continue in page" keeps this page's own player in front; only a genuinely
+                    // new stream (a channel switch) may open the player again, and not while the
+                    // page's own variant/manifest refresh is still arriving.
+                    if (pagePlayback && System.currentTimeMillis() >= suppressAutoOpenUntil && key != lastHandoffKey) {
+                        pagePlayback = false
+                    }
+                    if (!pagePlayback) {
+                        lastHandoffKey = sniffer.bestRequest()?.let { StreamKey.of(it.url) } ?: key
+                        handoff.play()
+                    }
                 }
             },
             onCleared = { playChip.visibility = View.GONE },
@@ -397,6 +430,7 @@ class MainActivity : Activity() {
                 // A new document ends the page's own playback fallback; the next stream may be
                 // this page's and should show its chip as usual.
                 pagePlayback = false
+                lastHandoffKey = null
                 // onPageStarted: a new page may offer downloads again (a download never commits)
                 downloadOffers.reset()
                 pageMenu.onNavigate(url)
@@ -530,7 +564,9 @@ class MainActivity : Activity() {
                     onEnqueued = { downloads.kick() }
                 )
             },
-            onQuickSite = { site -> openUrl(site.url) }
+            onQuickSite = { site -> openUrl(site.url) },
+            onRemote = { showRemoteDialog() },
+            onWatch = { showWatch(fromHome = true) }
         )
         // Straight from the cache, so the line is there on the first frame; then once more if
         // today's check turns something up. Once per process launch, not per home show.
@@ -544,6 +580,19 @@ class MainActivity : Activity() {
                 favorites.add(Favorite(entry.title, entry.url))
                 Toast.makeText(this, R.string.add_favorite, Toast.LENGTH_SHORT).show()
             }
+        )
+        watchView.bind(
+            repository = WatchStore.of(this),
+            onPlay = { entry -> playWatchEntry(entry) },
+            onRemove = { entry ->
+                WatchStore.of(this).remove(entry.url)
+                watchView.refresh()
+            },
+            onClear = {
+                WatchStore.of(this).clear()
+                watchView.refresh()
+            },
+            now = { System.currentTimeMillis() }
         )
         val downloadRunner = DownloadRunner(
             activity = this,
@@ -588,7 +637,9 @@ class MainActivity : Activity() {
             chrome.onInteracted()
         }
         homeButton.setOnClickListener { showHome() }
+        remoteButton.setOnClickListener { showRemoteDialog() }
         historyButton.setOnClickListener { showHistory(fromHome = false) }
+        watchButton.setOnClickListener { showWatch(fromHome = false) }
         downloadsButton.setOnClickListener { showDownloads(fromHome = false) }
         // Below the bar's right end; sources are read live from the sniffer, and both site
         // choices are read live and stored per registrable domain.
@@ -685,16 +736,17 @@ class MainActivity : Activity() {
     }
 
     /** Show exactly one overlay at a time: a second VISIBLE overlay steals window-global
-     *  D-pad focus (focus search can't move past it), so every transition hides all four
+     *  D-pad focus (focus search can't move past it), so every transition hides all five
      *  first, then the caller shows the one it wants (or none, for openUrl). The address bar
      *  goes too: left up under an overlay, its buttons sit in the same focus search — the
-     *  capsule's right-hand cluster is level with home's History and settings buttons, so
+     *  capsule's right-hand cluster is level with home's History, watch and settings buttons, so
      *  RIGHT from home's address field jumped behind the overlay and got pulled back. */
     private fun hideAllOverlays() {
         pageMenu.dismiss()
         chrome.dismiss()
         homeView.hide()
         historyView.hide()
+        watchView.hide()
         downloadsView.hide()
         settingsView.hide()
         pageErrorView.hide()
@@ -705,6 +757,7 @@ class MainActivity : Activity() {
     private fun errorScreenOwnsFocus(): Boolean = OverlayFocus.recoveryTarget(
         settingsVisible = settingsView.visibility == View.VISIBLE,
         historyVisible = historyView.visibility == View.VISIBLE,
+        watchVisible = watchView.visibility == View.VISIBLE,
         downloadsVisible = downloadsView.visibility == View.VISIBLE,
         homeVisible = homeView.visibility == View.VISIBLE,
         errorVisible = pageErrorView.visibility == View.VISIBLE,
@@ -712,8 +765,8 @@ class MainActivity : Activity() {
     ) == OverlayFocus.Zone.ERROR
 
     private fun overlayVisible(): Boolean = homeView.visibility == View.VISIBLE ||
-        historyView.visibility == View.VISIBLE || downloadsView.visibility == View.VISIBLE ||
-        settingsView.visibility == View.VISIBLE
+        historyView.visibility == View.VISIBLE || watchView.visibility == View.VISIBLE ||
+        downloadsView.visibility == View.VISIBLE || settingsView.visibility == View.VISIBLE
 
     private fun isWebUrl(url: String): Boolean =
         url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true)
@@ -840,6 +893,7 @@ class MainActivity : Activity() {
 
     private fun openUrl(url: String) {
         pagePlayback = false
+        lastHandoffKey = null
         layout.showCursor()
         hideAllOverlays()
         layout.requestFocus()
@@ -1016,11 +1070,67 @@ class MainActivity : Activity() {
         refreshDownloadChip()
     }
 
+    /** The QR dialog: a phone sends a link to the TV over the LAN. */
+    private fun showRemoteDialog() {
+        remoteDialog?.dismiss()
+        remoteDialog = RemoteLinkDialog.show(
+            activity = this,
+            favorites = { favorites.findAll().map { it.title to it.url } },
+            onLink = { url -> handleRemoteLink(url) }
+        )
+    }
+
+    /** A link from the phone: direct media opens in the player, anything else in the page. */
+    private fun handleRemoteLink(raw: String) {
+        val url = RemoteLink.clean(raw)
+        if (url == null) {
+            Toast.makeText(this, R.string.remote_invalid, Toast.LENGTH_SHORT).show()
+            return
+        }
+        when (RemoteLink.target(url)) {
+            RemoteLink.Target.PLAYER -> {
+                handoff.play(
+                    PlaybackRequest(
+                        url,
+                        mapOf("User-Agent" to webView.settings.userAgentString),
+                        emptyList(),
+                        url
+                    )
+                )
+                Toast.makeText(this, R.string.remote_playing, Toast.LENGTH_SHORT).show()
+            }
+            RemoteLink.Target.PAGE -> {
+                openUrl(url)
+                Toast.makeText(this, R.string.remote_opening, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
     private fun showHistory(fromHome: Boolean) {
         historyFromHome = fromHome
         hideAllOverlays()
         historyView.show()
         refreshDownloadChip()
+    }
+
+    /** The continue-watching list; [fromHome] decides where BACK returns, as for History. */
+    private fun showWatch(fromHome: Boolean) {
+        watchFromHome = fromHome
+        hideAllOverlays()
+        watchView.show()
+        refreshDownloadChip()
+    }
+
+    /**
+     * Replay a saved stream exactly as the player opened it (headers, subtitles and all) at the
+     * position it was left. The result comes back through [onActivityResult], which refreshes the
+     * list so the row moves to its new position — or disappears once it is finished.
+     */
+    private fun playWatchEntry(entry: WatchEntry) {
+        val intent = Intent(this, PlayerActivity::class.java)
+            .putExtra(PlayerActivity.EXTRA_REQUEST, entry.requestJson)
+            .putExtra(PlayerActivity.EXTRA_START_MS, entry.positionMs)
+        startActivityForResult(intent, HandoffController.REQ_PLAYER)
     }
 
     /** The Downloads page; [fromHome] decides where BACK returns, as for History. */
@@ -1114,11 +1224,16 @@ class MainActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == HandoffController.REQ_PLAYER) {
+            // The player recorded (or cleared) this stream's position on the way out.
+            watchView.refresh()
             // "Continue in page": nothing was cancelled in the browser — the page the WebView
             // paused is still there. Resume it (onResume does that) and keep the chip and cursor
             // off the video so the page's own player is unobstructed.
             if (data?.getBooleanExtra(PlayerActivity.EXTRA_RESUME_PAGE, false) == true) {
                 pagePlayback = true
+                // The page's own player is about to resume; its variant/manifest refresh must not
+                // be mistaken for a new channel and steal the screen back within a few seconds.
+                suppressAutoOpenUntil = System.currentTimeMillis() + PAGE_PLAYBACK_SUPPRESS_MS
                 hidePagePlaybackOverlays()
             }
             return
@@ -1391,6 +1506,13 @@ class MainActivity : Activity() {
         }
     }
 
+    override fun onStop() {
+        super.onStop()
+        // The LAN server must not outlive the dialog that explains it.
+        if (remoteDialog?.isShowing == true) remoteDialog?.dismiss()
+        remoteDialog = null
+    }
+
     override fun onPause() {
         super.onPause()
         if (::webView.isInitialized && !webViewGone) webView.onPause()
@@ -1479,6 +1601,7 @@ class MainActivity : Activity() {
             val target = OverlayFocus.recoveryTarget(
                 settingsVisible = settingsView.visibility == View.VISIBLE,
                 historyVisible = historyView.visibility == View.VISIBLE,
+                watchVisible = watchView.visibility == View.VISIBLE,
                 downloadsVisible = downloadsView.visibility == View.VISIBLE,
                 homeVisible = homeView.visibility == View.VISIBLE,
                 errorVisible = pageErrorView.visibility == View.VISIBLE,
@@ -1487,6 +1610,7 @@ class MainActivity : Activity() {
             val recovered = when (target) {
                 OverlayFocus.Zone.SETTINGS -> settingsView.restoreFocus()
                 OverlayFocus.Zone.HISTORY -> historyView.restoreFocus()
+                OverlayFocus.Zone.WATCH -> watchView.restoreFocus()
                 OverlayFocus.Zone.DOWNLOADS -> downloadsView.restoreFocus()
                 OverlayFocus.Zone.HOME -> homeView.restoreFocus()
                 OverlayFocus.Zone.ERROR -> pageErrorView.restoreFocus()
@@ -1498,7 +1622,7 @@ class MainActivity : Activity() {
         return super.dispatchKeyEvent(event)
     }
 
-    /** Which of the six subtrees currently holds D-pad focus, for [OverlayFocus]. */
+    /** Which of the seven subtrees currently holds D-pad focus, for [OverlayFocus]. */
     private fun focusZone(): OverlayFocus.Zone = zoneOf(currentFocus)
 
     private fun zoneOf(view: View?): OverlayFocus.Zone {
@@ -1507,6 +1631,7 @@ class MainActivity : Activity() {
             when (v) {
                 settingsView -> return OverlayFocus.Zone.SETTINGS
                 historyView -> return OverlayFocus.Zone.HISTORY
+                watchView -> return OverlayFocus.Zone.WATCH
                 downloadsView -> return OverlayFocus.Zone.DOWNLOADS
                 homeView -> return OverlayFocus.Zone.HOME
                 pageErrorView -> return OverlayFocus.Zone.ERROR
@@ -1530,6 +1655,13 @@ class MainActivity : Activity() {
                 // Return to wherever history was opened from. Back on the page, a load that failed
                 // meanwhile has put the error screen up, and that takes the D-pad.
                 if (historyFromHome) showHome()
+                else if (!pageErrorView.restoreFocus()) layout.requestFocus()
+            }
+            watchView.visibility == View.VISIBLE -> {
+                watchView.hide()
+                refreshDownloadChip()
+                // Back to where it was opened from, as for History.
+                if (watchFromHome) showHome()
                 else if (!pageErrorView.restoreFocus()) layout.requestFocus()
             }
             downloadsView.visibility == View.VISIBLE -> {
@@ -1575,6 +1707,7 @@ class MainActivity : Activity() {
     companion object {
         private const val CHIP_TIMEOUT_MS = 30_000L
         private const val CHIP_DONE_MS = 5_000L
+        private const val PAGE_PLAYBACK_SUPPRESS_MS = 6_000L
         private const val LINE_FADE_MS = 200L
         private const val EMPTY_PAGE_CHECK_MS = 1_000L
         private const val MAX_ERROR_FOCUS_RESEATS = 3

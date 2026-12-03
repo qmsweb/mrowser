@@ -153,12 +153,28 @@
             </FrameLayout>
 
             <ImageButton
+                android:id="@+id/remoteButton"
+                style="@style/Widget.Mrowser.BarIcon"
+                android:nextFocusUp="@id/remoteButton"
+                android:nextFocusDown="@id/remoteButton"
+                android:src="@drawable/ic_qr"
+                android:contentDescription="@string/remote_title" />
+
+            <ImageButton
                 android:id="@+id/historyButton"
                 style="@style/Widget.Mrowser.BarIcon"
                 android:nextFocusUp="@id/historyButton"
                 android:nextFocusDown="@id/historyButton"
                 android:src="@drawable/ic_history"
                 android:contentDescription="@string/history" />
+
+            <ImageButton
+                android:id="@+id/watchButton"
+                style="@style/Widget.Mrowser.BarIcon"
+                android:nextFocusUp="@id/watchButton"
+                android:nextFocusDown="@id/watchButton"
+                android:src="@drawable/ic_watch"
+                android:contentDescription="@string/watch_title" />
 
             <!-- Draws a thin progress ring around its icon while anything downloads. -->
             <com.nova.browser.download.DownloadsButton
@@ -263,6 +279,12 @@
 
     <com.nova.browser.home.HistoryView
         android:id="@+id/historyView"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone" />
+
+    <com.nova.browser.home.WatchView
+        android:id="@+id/watchView"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:visibility="gone" />

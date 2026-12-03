@@ -47,10 +47,12 @@ class HomeView @JvmOverloads constructor(
     private var searchEngine: () -> SearchEngine = { SearchEngine.DEFAULT }
     private var onEdit: (Favorite) -> Unit = {}
     private var onHistory: () -> Unit = {}
+    private var onWatch: () -> Unit = {}
     private var onDownloads: () -> Unit = {}
     private var onSettings: () -> Unit = {}
     private var onUpdate: (Release) -> Unit = {}
     private var onQuickSite: (CatalogSite) -> Unit = {}
+    private var onRemote: () -> Unit = {}
     private var quickSites: List<CatalogSite> = emptyList()
     private var pendingUpdate: Release? = null
 
@@ -76,8 +78,10 @@ class HomeView @JvmOverloads constructor(
             }
         }
         findViewById<Button>(R.id.homeHistoryButton).setOnClickListener { onHistory() }
+        findViewById<Button>(R.id.homeWatchButton).setOnClickListener { onWatch() }
         downloadsButton = findViewById(R.id.homeDownloadsButton)
         downloadsButton.setOnClickListener { onDownloads() }
+        findViewById<ImageButton>(R.id.homeRemoteButton).setOnClickListener { onRemote() }
         findViewById<ImageButton>(R.id.homeSettingsButton).setOnClickListener { onSettings() }
         updateButton = findViewById(R.id.homeUpdateButton)
         updateButton.setOnClickListener { pendingUpdate?.let { release -> onUpdate(release) } }
@@ -93,7 +97,9 @@ class HomeView @JvmOverloads constructor(
         onDownloads: () -> Unit,
         onSettings: () -> Unit,
         onUpdate: (Release) -> Unit,
-        onQuickSite: (CatalogSite) -> Unit
+        onQuickSite: (CatalogSite) -> Unit,
+        onRemote: () -> Unit = {},
+        onWatch: () -> Unit = {}
     ) {
         this.repository = repository
         this.onOpen = onOpen
@@ -101,10 +107,12 @@ class HomeView @JvmOverloads constructor(
         this.searchEngine = searchEngine
         this.onEdit = onEdit
         this.onHistory = onHistory
+        this.onWatch = onWatch
         this.onDownloads = onDownloads
         this.onSettings = onSettings
         this.onUpdate = onUpdate
         this.onQuickSite = onQuickSite
+        this.onRemote = onRemote
         startIndex = HomeBackgrounds.indexFor(System.currentTimeMillis())
         background = backgroundDrawable
         applyGradient(0f)

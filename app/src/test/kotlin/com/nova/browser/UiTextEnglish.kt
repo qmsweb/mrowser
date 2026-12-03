@@ -41,6 +41,7 @@ object UiTextEnglish {
                 R.string.relative_minutes -> "${args[0]}m ago"
                 R.string.relative_hours -> "${args[0]}h ago"
                 R.string.relative_days -> "${args[0]}d ago"
+                R.string.watch_remaining -> "${args[0]} left"
                 R.string.subtitle_number -> "Subtitle ${args[0]}"
                 R.string.lang_english -> "English"
                 R.string.lang_persian -> "Persian"

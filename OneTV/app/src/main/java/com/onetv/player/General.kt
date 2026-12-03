@@ -91,9 +91,18 @@ object General {
      * Fonts (round 17): Outfit (default, built in, geometric and cinematic), Inter (built in, very readable at
      * a distance) and the system fonts of the device. Both built-in fonts: SIL Open Font License (OFL_*.txt in the project).
      */
-    val FONTS = listOf("Outfit", "Inter", "System", "Kompakt", "Serif", "Leicht", "Monospace")
-    private val FONT_FAMILIES = listOf(null, null, null, "sans-serif-condensed", "serif", "sans-serif-light", "monospace")
-    private val familyCache = arrayOfNulls<FontFamily>(7)
+    val FONTS = listOf("Outfit", "Inter", "System", "Kompakt", "Serif", "Leicht", "Monospace", "Thmanyah")
+    private val FONT_FAMILIES = listOf(null, null, null, "sans-serif-condensed", "serif", "sans-serif-light", "monospace", null)
+    private val familyCache = arrayOfNulls<FontFamily>(8)
+    /** ONE TV: Arabic UI text uses Thmanyah Sans (Outfit/Inter have no Arabic glyphs). */
+    private val THMANYAH by lazy {
+        FontFamily(
+            Font(R.font.thmanyah_light, FontWeight.Light),
+            Font(R.font.thmanyah_regular, FontWeight.Normal),
+            Font(R.font.thmanyah_medium, FontWeight.Medium),
+            Font(R.font.thmanyah_bold, FontWeight.Bold)
+        )
+    }
     private val OUTFIT by lazy {
         FontFamily(Font(R.font.outfit_regular, FontWeight.Normal), Font(R.font.outfit_bold, FontWeight.Bold))
     }
@@ -111,8 +120,11 @@ object General {
     /** Font family of the choice. These are system fonts every Android device brings along. */
     fun fontFamily(idx: Int = fontIdx): FontFamily? {
         val i = idx.coerceIn(0, FONTS.lastIndex)
+        // Arabic: the Latin faces have no Arabic glyphs, so the default choices map to Thmanyah Sans.
+        if (Lang.code() == "ar" && (i == 0 || i == 1)) return THMANYAH
         if (i == 0) return OUTFIT
         if (i == 1) return INTER
+        if (i == 7) return THMANYAH
         val name = FONT_FAMILIES[i] ?: return null
         return familyCache[i] ?: FontFamily(
             listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold, FontWeight.ExtraBold)

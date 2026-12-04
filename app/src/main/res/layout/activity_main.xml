@@ -196,6 +196,56 @@
                 android:contentDescription="@string/page_menu" />
         </LinearLayout>
 
+
+        <!-- The page's side rail: the three ways out of a page that are not browsing —
+             home, the channels lineup and settings. Right edge, vertically centred, so it stays
+             out of the address bar and the play chip. Like the bar, its end buttons point their
+             outward focus at themselves. -->
+        <LinearLayout
+            android:id="@+id/sideRail"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="start|center_vertical"
+            android:layout_marginStart="10dp"
+            android:orientation="vertical"
+            android:gravity="center_horizontal"
+            android:padding="6dp"
+            android:clipToPadding="false"
+            android:background="@drawable/side_rail_bg"
+            android:elevation="10dp"
+            android:visibility="gone">
+
+            <ImageButton
+                android:id="@+id/railHomeButton"
+                style="@style/Widget.Mrowser.BarIcon"
+                android:layout_marginStart="0dp"
+                android:nextFocusRight="@id/railHomeButton"
+                android:nextFocusUp="@id/railSettingsButton"
+                android:nextFocusDown="@id/railChannelsButton"
+                android:src="@drawable/ic_home"
+                android:contentDescription="@string/home" />
+
+            <ImageButton
+                android:id="@+id/railChannelsButton"
+                style="@style/Widget.Mrowser.BarIcon"
+                android:layout_marginStart="0dp"
+                android:nextFocusRight="@id/railChannelsButton"
+                android:nextFocusUp="@id/railHomeButton"
+                android:nextFocusDown="@id/railSettingsButton"
+                android:src="@drawable/ic_channels"
+                android:contentDescription="@string/channels" />
+
+            <ImageButton
+                android:id="@+id/railSettingsButton"
+                style="@style/Widget.Mrowser.BarIcon"
+                android:layout_marginStart="0dp"
+                android:nextFocusRight="@id/railSettingsButton"
+                android:nextFocusUp="@id/railChannelsButton"
+                android:nextFocusDown="@id/railHomeButton"
+                android:src="@drawable/ic_settings"
+                android:contentDescription="@string/settings" />
+        </LinearLayout>
+
         <!-- A capsule with an accent play button; CursorLayout hit-tests its bounds for OK. -->
         <TextView
             android:id="@+id/playChip"
@@ -291,6 +341,12 @@
 
     <com.nova.browser.download.DownloadsView
         android:id="@+id/downloadsView"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone" />
+
+    <com.nova.browser.channels.ChannelsView
+        android:id="@+id/channelsView"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:visibility="gone" />

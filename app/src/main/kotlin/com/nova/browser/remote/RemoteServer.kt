@@ -10,6 +10,7 @@ import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.URLDecoder
+import java.net.URLEncoder
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
@@ -24,7 +25,8 @@ import java.util.concurrent.RejectedExecutionException
  */
 class RemoteServer(
     private val onLink: (String) -> Unit,
-    private val favorites: () -> List<Pair<String, String>>
+    private val favorites: () -> List<Pair<String, String>>,
+    private val asset: (String) -> ByteArray? = { null }
 ) {
 
     /** A server with no saved sites, for callers that only need the send route. */
@@ -116,7 +118,24 @@ class RemoteServer(
             request.method == "GET" && path == "/send" -> sendLink(request, output)
             request.method == "GET" && path == "/sent" -> {
                 val ok = request.param("ok") == "1"
-                respondHtml(output, 200, "OK", PairingPage.sent(ok))
+                respondHtml(
+                    output, 200, "OK",
+                    PairingPage.sent(ok, request.param("h"), request.param("m") == "1")
+                )
+            }
+            // The page's own font and logo. A fixed name pattern keeps the route away from the
+            // rest of the APK's assets. They never change within a build, so the phone may cache them.
+            request.method == "GET" && path.startsWith("/a/") -> {
+                val name = path.removePrefix("/a/")
+                val bytes = if (ASSET_NAME.matches(name)) asset(name) else null
+                if (bytes == null) {
+                    respond(output, 404, "Not Found", "text/plain; charset=utf-8", "not found")
+                } else {
+                    respond(
+                        output, 200, "OK", assetContentType(name), bytes,
+                        listOf("Cache-Control" to "public, max-age=86400")
+                    )
+                }
             }
             request.method == "GET" && path == "/healthz" ->
                 respond(output, 200, "OK", "text/plain; charset=utf-8", "ok")
@@ -139,8 +158,18 @@ class RemoteServer(
             // The app-side handler must not be able to kill the server; the phone still learns
             // that the link arrived.
         }
-        redirect(output, "/sent?ok=1")
+        // The confirmation can say what is happening: a media URL plays as it is, a page still has
+        // to be worked out on the TV, and either way the phone is shown which host it sent.
+        val direct = RemoteLink.target(url) == RemoteLink.Target.PLAYER
+        val host = try { java.net.URI(url).host.orEmpty() } catch (e: Exception) { "" }
+        var location = "/sent?ok=1&m=" + (if (direct) "1" else "0")
+        if (host.isNotEmpty()) location += "&h=" + URLEncoder.encode(host, Charsets.UTF_8.name())
+        redirect(output, location)
     }
+
+    private fun assetContentType(name: String): String =
+        if (name.endsWith(".woff2")) "font/woff2" else "image/png"
+
 
     private fun pageAddress(): String {
         val host = LanAddress.ipv4() ?: "127.0.0.1"
@@ -148,12 +177,12 @@ class RemoteServer(
     }
 
     private fun respondHtml(output: OutputStream, status: Int, reason: String, html: String) {
-        respond(output, status, reason, "text/html; charset=utf-8", html)
+        respond(output, status, reason, "text/html; charset=utf-8", html.toByteArray(Charsets.UTF_8))
     }
 
     private fun redirect(output: OutputStream, location: String) {
         respond(
-            output, 303, "See Other", "text/html; charset=utf-8", "",
+            output, 303, "See Other", "text/html; charset=utf-8", ByteArray(0),
             listOf("Location" to location)
         )
     }
@@ -165,8 +194,16 @@ class RemoteServer(
         contentType: String?,
         body: String,
         extraHeaders: List<Pair<String, String>> = emptyList()
+    ) = respond(output, status, reason, contentType, body.toByteArray(Charsets.UTF_8), extraHeaders)
+
+    private fun respond(
+        output: OutputStream,
+        status: Int,
+        reason: String,
+        contentType: String?,
+        bytes: ByteArray,
+        extraHeaders: List<Pair<String, String>> = emptyList()
     ) {
-        val bytes = body.toByteArray(Charsets.UTF_8)
         val head = buildString {
             append("HTTP/1.1 ").append(status).append(' ').append(reason).append("\r\n")
             append("Connection: close\r\n")
@@ -275,5 +312,8 @@ class RemoteServer(
         const val TIMEOUT_MS = 10_000
         const val MAX_HEADER_BYTES = 8 * 1024
         const val MAX_BODY_BYTES = 8 * 1024
+
+        /** Names the page may fetch: a flat file name with one known extension, no path parts. */
+        val ASSET_NAME = Regex("^[a-z0-9][a-z0-9-]*\\.(woff2|png)$")
     }
 }

@@ -54,6 +54,13 @@
             </intent-filter>
         </activity>
         <activity
+            android:name=".channels.ChannelActivity"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|density|uiMode"
+            android:exported="false"
+            android:screenOrientation="landscape"
+            android:theme="@style/Theme.Mrowser" />
+
+        <activity
             android:name=".player.PlayerActivity"
             android:exported="false"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboardHidden"

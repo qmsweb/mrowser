@@ -12,5 +12,10 @@ data class Release(
     val notes: String,
     val apkUrl: String,
     val apkSizeBytes: Long,
-    val htmlUrl: String
+    val htmlUrl: String,
+    /**
+     * GitHub's own `digest` for the asset (`sha256:…`), when the API supplies one. Absent means
+     * the check falls back to the signature comparison alone.
+     */
+    val apkSha256: String? = null
 )

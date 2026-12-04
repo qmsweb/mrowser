@@ -23,6 +23,9 @@ object MediaProbe {
             window.__novaProbe = true;
 
             var seen = {};
+            // The marker MediaMimeType reads for a URL taken off the page's own <video>: the page
+            // is playing it, so an extensionless one is a whole file, not a segment.
+            var ELEMENT_HINT = 'video/x-nova-element';
             var MEDIA_URL = /\.(m3u8|mpd|mp4|m4v|webm|mkv)([?#/]|$)/i;
             var MEDIA_MIME = /(mpegurl|dash\+xml|video\/)/i;
 
@@ -31,8 +34,11 @@ object MediaProbe {
                 if (!url) return;
                 var u = String(url);
                 if (!/^https?:\/\//i.test(u)) return;
-                if (Object.prototype.hasOwnProperty.call(seen, u)) return;
-                seen[u] = true;
+                // Keyed by the URL *and* what it was reported as: a fetch that carried no
+                // Content-Type must not shadow the later <video> report of the same URL.
+                var key = u + '|' + (mime == null ? '' : String(mime));
+                if (Object.prototype.hasOwnProperty.call(seen, key)) return;
+                seen[key] = true;
                 if (window.NovaMedia && typeof window.NovaMedia.report === 'function') {
                   window.NovaMedia.report(u, mime == null ? null : String(mime));
                 }
@@ -97,12 +103,12 @@ object MediaProbe {
             function reportVideo(video) {
               try {
                 if (!video) return;
-                report(video.currentSrc, null);
-                report(video.src, null);
+                report(video.currentSrc, ELEMENT_HINT);
+                report(video.src, ELEMENT_HINT);
                 var sources = video.getElementsByTagName ? video.getElementsByTagName('source') : null;
                 if (sources) {
                   for (var i = 0; i < sources.length; i++) {
-                    try { report(sources[i].src, null); } catch (e) {}
+                    try { report(sources[i].src, ELEMENT_HINT); } catch (e) {}
                   }
                 }
               } catch (e) {}

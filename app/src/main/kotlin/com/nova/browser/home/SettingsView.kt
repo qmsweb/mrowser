@@ -35,6 +35,8 @@ class SettingsView @JvmOverloads constructor(
     private val searchValue: TextView
     private val cursorValue: TextView
     private val listsValue: TextView
+    private val updateRow: View
+    private val updateValue: TextView
 
     private var repository: SettingsRepository? = null
     private var blockList: () -> BlockList = { BlockList.EMPTY }
@@ -42,6 +44,10 @@ class SettingsView @JvmOverloads constructor(
     // The file work needs the Activity (permissions, the picker's result), so it lives there.
     private var onExportFavorites: () -> Unit = {}
     private var onImportFavorites: () -> Unit = {}
+
+    /** The update row: the running version, and a check the user asked for. */
+    private var onCheckUpdate: () -> Unit = {}
+    private var installedVersion: String = ""
 
     init {
         LayoutInflater.from(context).inflate(R.layout.settings_view, this, true)
@@ -57,6 +63,8 @@ class SettingsView @JvmOverloads constructor(
         searchValue = findViewById(R.id.settingsSearchValue)
         cursorValue = findViewById(R.id.settingsCursorValue)
         listsValue = findViewById(R.id.settingsListsValue)
+        updateRow = findViewById(R.id.settingsUpdateRow)
+        updateValue = findViewById(R.id.settingsUpdateValue)
 
         autoOpenRow.setOnClickListener { toggleAutoOpen() }
         frameRateRow.setOnClickListener { toggleMatchFrameRate() }
@@ -69,12 +77,19 @@ class SettingsView @JvmOverloads constructor(
         listsRow.setOnClickListener { showLists() }
         findViewById<View>(R.id.settingsExportRow).setOnClickListener { onExportFavorites() }
         findViewById<View>(R.id.settingsImportRow).setOnClickListener { onImportFavorites() }
+        updateRow.setOnClickListener { onCheckUpdate() }
     }
 
     /** [blockList] is a provider because the list loads on a background thread after launch. */
     fun bind(repository: SettingsRepository, blockList: () -> BlockList) {
         this.repository = repository
         this.blockList = blockList
+    }
+
+    /** [onCheck] runs the manual GitHub check; [installedVersion] is what the row shows. */
+    fun bindUpdate(installedVersion: String, onCheck: () -> Unit) {
+        this.installedVersion = installedVersion
+        this.onCheckUpdate = onCheck
     }
 
     fun bindFavorites(onExport: () -> Unit, onImport: () -> Unit) {
@@ -110,6 +125,8 @@ class SettingsView @JvmOverloads constructor(
         searchValue.text = s.searchEngine.label
         cursorValue.setText(cursorLabelRes(s.cursorSpeed))
         listsValue.text = grouped(blockList().size)
+        updateValue.text = if (installedVersion.isBlank()) "" else
+            context.getString(R.string.settings_update_value, installedVersion)
     }
 
     /** The row is activated for "on"; its switch copies the row's state (activated, and focused

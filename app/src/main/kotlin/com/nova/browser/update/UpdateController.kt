@@ -30,6 +30,30 @@ class UpdateController(
      * A failed check deliberately does not bump the timestamp, so a transient outage costs one
      * retry on the next launch rather than a day of silence.
      */
+    /**
+     * A check the user asked for: the throttle is skipped, and the answer says whether GitHub
+     * was actually reached, so the app can tell "you are up to date" from "could not check".
+     * A failure leaves the timestamp alone, as [checkIfDue] does.
+     */
+    fun checkNow(onResult: (release: Release?, checked: Boolean) -> Unit) {
+        val state = store.get()
+        io.execute {
+            val result = fetch(installedVersion, state.etag)
+            val updated = when (result) {
+                FetchResult.Failed -> null
+                FetchResult.NotModified -> state.copy(lastCheckedAt = now())
+                is FetchResult.Body -> state.copy(
+                    lastCheckedAt = now(),
+                    etag = result.etag ?: state.etag,
+                    release = ReleaseJson.parse(result.text) ?: state.release
+                )
+            }
+            if (updated != null) store.update(updated)
+            val release = UpdateCheckPolicy.bannerFor(installedVersion, (updated ?: state).release)
+            main(Runnable { onResult(release, result != FetchResult.Failed) })
+        }
+    }
+
     fun checkIfDue(onResult: (Release?) -> Unit) {
         val state = store.get()
         if (!UpdateCheckPolicy.shouldCheck(now(), state.lastCheckedAt)) return

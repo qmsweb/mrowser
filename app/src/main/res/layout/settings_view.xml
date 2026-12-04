@@ -160,5 +160,20 @@
                 style="@style/Mrowser.SettingsValue"
                 android:drawablePadding="0dp" />
         </LinearLayout>
+        <TextView
+            style="@style/Mrowser.SettingsSection"
+            android:text="@string/settings_section_update" />
+        <LinearLayout
+            android:id="@+id/settingsUpdateRow"
+            style="@style/Widget.Mrowser.SettingsRow">
+
+            <TextView
+                style="@style/Mrowser.SettingsLabel"
+                android:text="@string/settings_update_title" />
+
+            <TextView
+                android:id="@+id/settingsUpdateValue"
+                style="@style/Mrowser.SettingsValue" />
+        </LinearLayout>
     </LinearLayout>
 </ScrollView>

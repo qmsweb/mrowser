@@ -61,7 +61,13 @@ object RemoteLinkDialog {
                         onLink(url)
                     }
                 },
-                favorites = favorites
+                favorites = favorites,
+                // The pairing page's font and logo. Only these names are ever asked for.
+                asset = { name ->
+                    runCatching {
+                        activity.assets.open("pairing/$name").use { it.readBytes() }
+                    }.getOrNull()
+                }
             )
             val port = candidate.start()
             if (port == null) {

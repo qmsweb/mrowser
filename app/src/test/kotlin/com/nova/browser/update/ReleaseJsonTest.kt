@@ -32,6 +32,19 @@ class ReleaseJsonTest {
         assertEquals("https://github.com/m-salehi-v/mrowser/releases/tag/v1.4.0", r.htmlUrl)
     }
 
+    @Test fun `reads GitHub's sha256 digest for the asset`() {
+        val hex = "a".repeat(64)
+        val withDigest = """[{"name":"app-release.apk","size":1,
+            "digest":"sha256:$hex",
+            "browser_download_url":"https://github.com/x/y/releases/download/v1/app-release.apk"}]"""
+        assertEquals(hex, ReleaseJson.parse(payload(assets = withDigest))!!.apkSha256)
+
+        // Anything that is not a sha256 hex digest is left out rather than half-trusted.
+        val odd = """[{"name":"app-release.apk","digest":"sha512:zz",
+            "browser_download_url":"https://github.com/x/y/releases/download/v1/app-release.apk"}]"""
+        assertNull(ReleaseJson.parse(payload(assets = odd))!!.apkSha256)
+    }
+
     @Test fun `keeps the tag but strips the v from the version`() {
         assertEquals("1.4.0", ReleaseJson.parse(payload(tag = "v1.4.0"))!!.version)
         assertEquals("1.4.0", ReleaseJson.parse(payload(tag = "1.4.0"))!!.tag)

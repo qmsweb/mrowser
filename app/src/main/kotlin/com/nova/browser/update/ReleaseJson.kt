@@ -32,6 +32,7 @@ object ReleaseJson {
 
         var apkUrl: String? = null
         var apkSize = 0L
+        var apkSha256: String? = null
         var apkCount = 0
         val assets = o.optJSONArray("assets")
         if (assets != null) {
@@ -41,6 +42,8 @@ object ReleaseJson {
                 apkCount++
                 apkUrl = a.optString("browser_download_url").takeIf { it.isNotBlank() }
                 apkSize = a.optLong("size", 0L)
+                apkSha256 = sha256Of(a.optString("digest")) ?: a.optString("sha256")
+                    .takeIf { it.isNotBlank() }?.removePrefix("sha256:")
             }
         }
         if (apkCount != 1) return null
@@ -52,7 +55,18 @@ object ReleaseJson {
             notes = o.optString("body"),
             apkUrl = url,
             apkSizeBytes = apkSize,
-            htmlUrl = htmlUrl
+            htmlUrl = htmlUrl,
+            apkSha256 = apkSha256?.lowercase()?.takeIf { isHex(it) }
         )
     }
+
+    /** "sha256:ABC…" → "abc…"; anything else (another algorithm, junk) → null. */
+    private fun sha256Of(digest: String?): String? {
+        val text = digest?.trim().orEmpty()
+        if (!text.startsWith("sha256:", ignoreCase = true)) return null
+        return text.substringAfter(':').takeIf { isHex(it) }?.lowercase()
+    }
+
+    private fun isHex(value: String): Boolean =
+        value.length == 64 && value.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }
 }

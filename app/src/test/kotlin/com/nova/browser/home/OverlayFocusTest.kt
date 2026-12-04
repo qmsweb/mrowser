@@ -12,6 +12,7 @@ class OverlayFocusTest {
         history: Boolean = false,
         watch: Boolean = false,
         downloads: Boolean = false,
+        channels: Boolean = false,
         home: Boolean = false,
         error: Boolean = false,
         focus: Zone
@@ -20,6 +21,7 @@ class OverlayFocusTest {
         historyVisible = history,
         watchVisible = watch,
         downloadsVisible = downloads,
+        channelsVisible = channels,
         homeVisible = home,
         errorVisible = error,
         focus = focus
@@ -78,7 +80,7 @@ class OverlayFocusTest {
             OverlayFocus.Zone.ERROR,
             OverlayFocus.recoveryTarget(
                 settingsVisible = false, historyVisible = false, watchVisible = false,
-                downloadsVisible = false, homeVisible = false, errorVisible = true,
+                downloadsVisible = false, channelsVisible = false, homeVisible = false, errorVisible = true,
                 focus = OverlayFocus.Zone.PAGE
             )
         )
@@ -88,7 +90,7 @@ class OverlayFocusTest {
             OverlayFocus.Zone.HOME,
             OverlayFocus.recoveryTarget(
                 settingsVisible = false, historyVisible = false, watchVisible = false,
-                downloadsVisible = false, homeVisible = true, errorVisible = true,
+                downloadsVisible = false, channelsVisible = false, homeVisible = true, errorVisible = true,
                 focus = OverlayFocus.Zone.ERROR
             )
         )
@@ -117,6 +119,16 @@ class OverlayFocusTest {
 
     @Test fun `focus already in watch needs no recovery`() =
         assertNull(target(watch = true, focus = Zone.WATCH))
+
+    @Test fun `the channels page owns focus while it is up`() {
+        assertEquals(Zone.CHANNELS, target(channels = true, focus = Zone.PAGE))
+        assertNull(target(channels = true, focus = Zone.CHANNELS))
+    }
+
+    @Test fun `channels ranks above home and below downloads`() {
+        assertEquals(Zone.CHANNELS, target(channels = true, home = true, error = true, focus = Zone.PAGE))
+        assertEquals(Zone.DOWNLOADS, target(downloads = true, channels = true, focus = Zone.PAGE))
+    }
 
     @Test fun `downloads ranks below settings and history, above home and the error screen`() {
         assertEquals(Zone.HISTORY, target(history = true, downloads = true, focus = Zone.DOWNLOADS))

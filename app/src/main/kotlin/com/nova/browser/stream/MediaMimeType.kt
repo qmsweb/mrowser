@@ -27,6 +27,14 @@ object MediaMimeType {
 
     private val SEGMENT_MIMES = setOf("video/mp2t", "video/iso.segment")
 
+    /**
+     * Not a real Content-Type: the marker [MediaProbe] sends for a URL it read off a `<video>`
+     * element's own `src`/`<source>`. Such a URL is what the page is playing, so an extensionless
+     * one (`/media/8f3c…`, a CDN endpoint with the file name in the query) is a whole file rather
+     * than the segment it would look like from the network alone.
+     */
+    const val ELEMENT_HINT = "video/x-nova-element"
+
     /** Marker words that make an extensionless URL segment-ish (fMP4/DASH parts). */
     private val SEGMENT_MARKER =
         Regex("(?i)(^|[^a-z0-9])(init|dashinit|seg|segment|chunk|frag|fragment)\\d*([^a-z0-9]|$)")
@@ -54,6 +62,14 @@ object MediaMimeType {
             type in HLS_MIMES -> MediaKind.MANIFEST_HLS
             type == "application/dash+xml" -> MediaKind.MANIFEST_DASH
             type in SEGMENT_MIMES -> MediaKind.SEGMENT
+            type == ELEMENT_HINT -> when {
+                byUrl == MediaKind.MANIFEST_HLS || byUrl == MediaKind.MANIFEST_DASH -> byUrl
+                byUrl == MediaKind.SEGMENT -> MediaKind.SEGMENT
+                // A segment-shaped URL keeps winning: a blob-driven player reads whole fMP4 parts
+                // off its buffer, and those arrive here through the page, not through the network.
+                url != null && SEGMENT_MARKER.containsMatchIn(url) -> MediaKind.SEGMENT
+                else -> MediaKind.PROGRESSIVE
+            }
             type in PROGRESSIVE_MIMES ->
                 // With no URL, the explicit video type is all there is to go on; with a URL,
                 // only a whole-file shape is a progressive file (segments must stay segments).

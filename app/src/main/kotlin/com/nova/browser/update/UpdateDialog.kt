@@ -8,6 +8,8 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import com.nova.browser.R
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 
 /**
  * "Update available": version, release notes, size, and a Download that puts the APK in public
@@ -62,6 +64,8 @@ object UpdateDialog {
             .create()
 
         val handler = Handler(Looper.getMainLooper())
+        // Verification reads and hashes the file: never on the UI thread, one at a time.
+        val verifyIo: ExecutorService = Executors.newSingleThreadExecutor()
         var poll: Runnable? = null
         // ensureStoragePermission resolves asynchronously on API 23-28 (the system prompt), so
         // the dialog can be dismissed before its callback runs. Latch that so the callback does
@@ -70,6 +74,7 @@ object UpdateDialog {
         dialog.setOnDismissListener {
             dismissed = true
             poll?.let(handler::removeCallbacks)
+            verifyIo.shutdownNow()
         }
 
         dialog.setOnShowListener {
@@ -114,9 +119,25 @@ object UpdateDialog {
                                     }
                                     handler.postDelayed(this, POLL_MS)
                                 }
-                                Progress.Done -> body.text = activity.getString(
-                                    R.string.update_saved, ApkDownloader.fileName(release)
-                                )
+                                Progress.Done -> {
+                                    // The download is only half the job: the file has to be the
+                                    // one GitHub published and be signed by this app's key.
+                                    body.text = activity.getString(R.string.update_verifying)
+                                    verifyIo.execute {
+                                        val verdict =
+                                            UpdateVerifier.verify(activity, id, release.apkSha256)
+                                        handler.post {
+                                            if (dismissed) return@post
+                                            body.text = when (verdict) {
+                                                UpdateVerifier.Verdict.Ok -> activity.getString(
+                                                    R.string.update_verified,
+                                                    ApkDownloader.fileName(release)
+                                                )
+                                                else -> activity.getString(R.string.update_verify_failed)
+                                            }
+                                        }
+                                    }
+                                }
                                 Progress.Failed -> {
                                     body.text = activity.getString(R.string.update_failed)
                                     download.isEnabled = true

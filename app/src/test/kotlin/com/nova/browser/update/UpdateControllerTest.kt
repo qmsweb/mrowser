@@ -106,6 +106,36 @@ class UpdateControllerTest {
         assertEquals(cached, store.state.release)
     }
 
+    @Test fun `a manual check skips the daily throttle and reports success`() {
+        val store = FakeStore(UpdateState(lastCheckedAt = now))
+        var fetched = false
+        var release: Release? = null
+        var checked = false
+        controller(store, fetch = { _, _ -> fetched = true; FetchResult.Body(payload("1.4.0"), null) })
+            .checkNow { r, ok -> release = r; checked = ok }
+        assertTrue("a check the user asked for must reach the network", fetched)
+        assertTrue(checked)
+        assertEquals("1.4.0", release?.version)
+    }
+
+    @Test fun `a manual check says when GitHub could not be reached`() {
+        val store = FakeStore(UpdateState(lastCheckedAt = now))
+        var answer: Pair<Release?, Boolean>? = null
+        controller(store, fetch = { _, _ -> FetchResult.Failed })
+            .checkNow { r, ok -> answer = r to ok }
+        assertEquals(null to false, answer)
+        assertEquals("a failed check must not move the timestamp", now, store.state.lastCheckedAt)
+    }
+
+    @Test fun `a manual check with nothing newer answers success and no release`() {
+        val store = FakeStore(UpdateState(lastCheckedAt = now))
+        var answer: Pair<Release?, Boolean>? = null
+        controller(store, installed = "2.0.0", fetch = { _, _ ->
+            FetchResult.Body(payload("2.0.0"), null)
+        }).checkNow { r, ok -> answer = r to ok }
+        assertEquals(null to true, answer)
+    }
+
     @Test fun `cachedBanner reads the store without checking`() {
         val cached = Release("v1.4.0", "1.4.0", "", "https://github.com/a/a.apk", 1, "https://x.test")
         val store = FakeStore(UpdateState(lastCheckedAt = now, release = cached))

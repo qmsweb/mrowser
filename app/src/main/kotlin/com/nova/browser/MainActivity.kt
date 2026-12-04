@@ -42,6 +42,12 @@ import java.io.File
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import com.nova.browser.adblock.AdBlocker
+import com.nova.browser.catalog.Channel
+import com.nova.browser.catalog.ChannelFetcher
+import com.nova.browser.catalog.ChannelRepository
+import com.nova.browser.catalog.ChannelStore
+import com.nova.browser.channels.ChannelActivity
+import com.nova.browser.channels.ChannelsView
 import com.nova.browser.catalog.CatalogFetcher
 import com.nova.browser.catalog.CatalogRepository
 import com.nova.browser.catalog.CatalogStore
@@ -101,6 +107,7 @@ import com.nova.browser.web.ErrorNavigation
 import com.nova.browser.web.ExternalIntentLauncher
 import com.nova.browser.web.IncomingUrl
 import com.nova.browser.web.MainFrameUrl
+import com.nova.browser.web.AutoRetry
 import com.nova.browser.web.PageError
 import com.nova.browser.web.PageErrorKind
 import com.nova.browser.web.PageErrorView
@@ -139,6 +146,8 @@ class MainActivity : Activity() {
     private lateinit var watchView: WatchView
     private lateinit var settings: JsonSettingsStore
     private lateinit var settingsView: SettingsView
+    private lateinit var channelsView: ChannelsView
+    private lateinit var sideRail: View
     private lateinit var pageErrorView: PageErrorView
     private lateinit var externalLinks: ExternalIntentLauncher
     private lateinit var updates: UpdateController
@@ -208,6 +217,10 @@ class MainActivity : Activity() {
     private lateinit var handoff: HandoffController
     private lateinit var webClient: SniffingWebViewClient
     private val uiHandler = Handler(Looper.getMainLooper())
+    private var channelsFromHome = true
+    private lateinit var channelRepo: ChannelRepository
+    private var channelsIo: ExecutorService? = null
+
     private val chipHideRunnable = Runnable { playChip.visibility = View.GONE }
     private val pageControlsHideRunnable = Runnable { hidePageControls() }
 
@@ -218,6 +231,10 @@ class MainActivity : Activity() {
 
     /** What the error screen is showing, for Try again and Go back. */
     private var errorKind: PageErrorKind? = null
+
+    /** Silent retries of a failed main-frame load; see [AutoRetry]. Reset by a load that lands. */
+    private var retryAttempts = 0
+    private var retryUrl: String? = null
     private var errorUrl: String? = null
     /** The failed load never committed (a refused certificate); see [ErrorNavigation]. */
     private var errorNeverCommitted = false
@@ -259,6 +276,12 @@ class MainActivity : Activity() {
         override fun onStarting(url: String) {
             // Any new navigation ends the error screen and an empty-page check still pending.
             navigation++
+            // The silent-retry budget belongs to one URL: moving elsewhere starts it over, while
+            // the retries themselves (same URL) keep counting down and then show the error screen.
+            if (url != retryUrl) {
+                retryAttempts = 0
+                retryUrl = null
+            }
             cancelEmptyPageCheck()
             // onPageStarted can come at commit rather than at the start (Chromium does that for
             // some navigations), which is after onReceivedHttpError for that same response, so
@@ -282,11 +305,24 @@ class MainActivity : Activity() {
         override fun onCommitVisible(url: String) {
             applyLoad(PageLoadEvent.Committed)
             applyZoomFor(url)
+            // The document exists here: a player script that runs before the load event (or a
+            // CSP that only let the first injection through) is covered from this point on.
+            injectMediaProbe()
         }
 
         override fun onMainFrameError(url: String, code: Int, description: String?) {
             // null: cancelled, not failed (our own ad cancel, a download, a scheme) — show nothing
             val kind = PageError.classify(code, description) ?: return
+            // A connection reset / empty response is the network, not the page: retry it silently
+            // (see AutoRetry) instead of sending the user to Try again.
+            if (AutoRetry.shouldRetry(kind, retryAttempts)) {
+                val attempt = retryAttempts
+                retryAttempts++
+                retryUrl = url
+                applyLoad(PageLoadEvent.StartedAgain)
+                uiHandler.postDelayed({ autoRetryLoad(url) }, AutoRetry.delayMs(attempt))
+                return
+            }
             applyLoad(PageLoadEvent.Failed)
             showPageError(kind, url, PageError.codeLabel(description))
         }
@@ -353,6 +389,8 @@ class MainActivity : Activity() {
         watchView = findViewById(R.id.watchView)
         settingsView = findViewById(R.id.settingsView)
         downloadsView = findViewById(R.id.downloadsView)
+        channelsView = findViewById(R.id.channelsView)
+        sideRail = findViewById(R.id.sideRail)
         pageErrorView = findViewById(R.id.pageErrorView)
         pageControls = findViewById(R.id.pageControls)
         pageToggleButton = findViewById(R.id.pageToggleButton)
@@ -383,6 +421,16 @@ class MainActivity : Activity() {
             installedVersion = installedVersion(),
             fetch = ReleaseFetcher::fetch,
             io = updateIo,
+            main = { task -> runOnUiThread(task) },
+            now = { System.currentTimeMillis() }
+        )
+
+        val channelExecutor = Executors.newSingleThreadExecutor()
+        channelsIo = channelExecutor
+        channelRepo = ChannelRepository(
+            store = ChannelStore(File(filesDir, "channels.json")),
+            fetch = ChannelFetcher::fetch,
+            io = channelExecutor,
             main = { task -> runOnUiThread(task) },
             now = { System.currentTimeMillis() }
         )
@@ -464,7 +512,16 @@ class MainActivity : Activity() {
             onLoaded = { url ->
                 applyLoad(PageLoadEvent.Finished)
                 applyZoomFor(url)
-                if (isWebUrl(url)) injectMediaProbe()
+                refreshRail()
+                if (isWebUrl(url)) {
+                    injectMediaProbe()
+                    // Sites that build their player a beat after the load event: the probe stays
+                    // installed either way, this only covers a document that was replaced under it.
+                    uiHandler.postDelayed({ injectMediaProbe() }, PROBE_LATE_DELAY_MS)
+                    // A stream found while the chip was suppressed (the page's own player was in
+                    // front) still deserves its chip once the page is back.
+                    if (sniffer.hasStream()) showChip()
+                }
                 when (httpErrorAction) {
                     PageError.HttpErrorAction.IGNORE -> Unit
                     // no body: Chromium has put its own error page up, which no script can read
@@ -633,8 +690,16 @@ class MainActivity : Activity() {
             onOptions = downloadRunner::options,
             onClearFinished = { downloads.clearFinished() }
         )
+        channelsView.bind { channel -> openChannel(channel) }
+        val railHome = sideRail.findViewById<ImageButton>(R.id.railHomeButton)
+        val railChannels = sideRail.findViewById<ImageButton>(R.id.railChannelsButton)
+        val railSettings = sideRail.findViewById<ImageButton>(R.id.railSettingsButton)
+        railHome.setOnClickListener { closeToHome() }
+        railChannels.setOnClickListener { showChannels(fromHome = false) }
+        railSettings.setOnClickListener { showSettings() }
         settingsView.bind(settings) { adBlocker.list }
         settingsView.bindFavorites(onExport = ::exportFavorites, onImport = ::importFavorites)
+        settingsView.bindUpdate(installedVersion(), ::manualUpdateCheck)
         pageErrorView.bind(onRetry = ::retryFromError, onBack = ::backFromError, onHome = ::closeToHome)
         // Focus that drops onto the page while the error screen owns it (the WebView took it back
         // after a certificate error from home, on the TV) is put back at once, rather than
@@ -790,9 +855,11 @@ class MainActivity : Activity() {
         historyView.hide()
         watchView.hide()
         downloadsView.hide()
+        channelsView.hide()
         settingsView.hide()
         pageErrorView.hide()
         refreshDownloadChip()
+        refreshRail()
     }
 
     /** The error screen is up with no overlay over it: D-pad focus belongs on it ([OverlayFocus]). */
@@ -801,6 +868,7 @@ class MainActivity : Activity() {
         historyVisible = historyView.visibility == View.VISIBLE,
         watchVisible = watchView.visibility == View.VISIBLE,
         downloadsVisible = downloadsView.visibility == View.VISIBLE,
+        channelsVisible = channelsView.visibility == View.VISIBLE,
         homeVisible = homeView.visibility == View.VISIBLE,
         errorVisible = pageErrorView.visibility == View.VISIBLE,
         focus = focusZone()
@@ -808,7 +876,18 @@ class MainActivity : Activity() {
 
     private fun overlayVisible(): Boolean = homeView.visibility == View.VISIBLE ||
         historyView.visibility == View.VISIBLE || watchView.visibility == View.VISIBLE ||
-        downloadsView.visibility == View.VISIBLE || settingsView.visibility == View.VISIBLE
+        downloadsView.visibility == View.VISIBLE || channelsView.visibility == View.VISIBLE ||
+        settingsView.visibility == View.VISIBLE
+
+    /**
+     * The side rail (home / channels / settings) rides with the page, like the address bar: shown
+     * only while a real page is the thing on screen.
+     */
+    private fun refreshRail() {
+        val onPage = !overlayVisible() && pageErrorView.visibility != View.VISIBLE &&
+            !webViewGone && isWebUrl(webView.url.orEmpty())
+        sideRail.visibility = if (onPage) View.VISIBLE else View.GONE
+    }
 
     private fun isWebUrl(url: String): Boolean =
         url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true)
@@ -841,6 +920,15 @@ class MainActivity : Activity() {
             rendererKilled = rendererKilled
         )
         refreshDownloadChip()
+        refreshRail()
+    }
+
+    /** Re-issues a load [AutoRetry] decided to retry, unless the WebView went away meanwhile. */
+    private fun autoRetryLoad(url: String) {
+        if (isDestroyed || webViewGone || isFinishing) return
+        if (retryUrl != url) return
+        webClient.expectNavigation(url)
+        webView.loadUrl(url)
     }
 
     private fun hidePageError() {
@@ -848,6 +936,7 @@ class MainActivity : Activity() {
         val hadFocus = pageErrorView.hasFocus()
         pageErrorView.hide()
         refreshDownloadChip()
+        refreshRail()
         if (hadFocus) layout.requestFocus()
     }
 
@@ -947,6 +1036,7 @@ class MainActivity : Activity() {
         loadPage(url)
         chrome.onPageInteracted()
         showNavHintOnce()
+        refreshRail()
     }
 
     /**
@@ -1097,6 +1187,7 @@ class MainActivity : Activity() {
         homeView.show()
         loadCatalog()
         refreshDownloadChip()
+        refreshRail()
     }
 
     /** Quick sites: cached list at once, then a background refresh at most once an hour. */
@@ -1105,6 +1196,23 @@ class MainActivity : Activity() {
             if (isFinishing || isDestroyed) return@load
             homeView.showQuickSites(cached?.sites.orEmpty())
         }
+    }
+
+    /** The channels overlay: the mock lineup, fetched from GitHub, cached on disk. */
+    private fun showChannels(fromHome: Boolean = true) {
+        channelsFromHome = fromHome
+        hideAllOverlays()
+        channelsView.show()
+        channelRepo.load { list -> channelsView.render(list?.channels.orEmpty()) }
+        refreshDownloadChip()
+    }
+
+    /** A tile was chosen: its own activity plays the channel by the wall clock. */
+    private fun openChannel(channel: Channel) {
+        startActivity(
+            android.content.Intent(this, ChannelActivity::class.java)
+                .putExtra(ChannelActivity.EXTRA_CHANNEL_ID, channel.id)
+        )
     }
 
     private fun showSettings() {
@@ -1251,6 +1359,28 @@ class MainActivity : Activity() {
             startActivityForResult(intent, REQ_IMPORT_FAVORITES)
         } catch (e: ActivityNotFoundException) {
             showNoPicker()
+        }
+    }
+
+    /**
+     * The Settings row: check GitHub now, skipping the daily throttle. The user is told which of
+     * the three answers it is — update available, already current, or GitHub unreachable — because
+     * a silent nothing would look like a broken button.
+     */
+    private fun manualUpdateCheck() {
+        Toast.makeText(this, R.string.update_checking, Toast.LENGTH_SHORT).show()
+        updates.checkNow { release, checked ->
+            if (isFinishing || isDestroyed) return@checkNow
+            when {
+                !checked -> Toast.makeText(this, R.string.update_check_failed, Toast.LENGTH_LONG).show()
+                release == null -> Toast.makeText(
+                    this, getString(R.string.update_none, installedVersion()), Toast.LENGTH_LONG
+                ).show()
+                else -> UpdateDialog.show(
+                    this, release, ::ensureStoragePermission, ::openObtainium,
+                    onEnqueued = { downloads.kick() }
+                )
+            }
         }
     }
 
@@ -1712,6 +1842,8 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) unregisterServiceWorkerAdBlock()
         updateIo.shutdownNow()
         catalogIo.shutdownNow()
+        channelsIo?.shutdownNow()
+        channelsIo = null
         uiHandler.removeCallbacks(loadTimeout)
         uiHandler.removeCallbacks(pageControlsHideRunnable)
         cancelEmptyPageCheck()
@@ -1797,6 +1929,7 @@ class MainActivity : Activity() {
                 historyVisible = historyView.visibility == View.VISIBLE,
                 watchVisible = watchView.visibility == View.VISIBLE,
                 downloadsVisible = downloadsView.visibility == View.VISIBLE,
+                channelsVisible = channelsView.visibility == View.VISIBLE,
                 homeVisible = homeView.visibility == View.VISIBLE,
                 errorVisible = pageErrorView.visibility == View.VISIBLE,
                 focus = focusZone()
@@ -1806,6 +1939,7 @@ class MainActivity : Activity() {
                 OverlayFocus.Zone.HISTORY -> historyView.restoreFocus()
                 OverlayFocus.Zone.WATCH -> watchView.restoreFocus()
                 OverlayFocus.Zone.DOWNLOADS -> downloadsView.restoreFocus()
+                OverlayFocus.Zone.CHANNELS -> channelsView.restoreFocus()
                 OverlayFocus.Zone.HOME -> homeView.restoreFocus()
                 OverlayFocus.Zone.ERROR -> pageErrorView.restoreFocus()
                 OverlayFocus.Zone.PAGE -> layout.requestFocus()
@@ -1828,6 +1962,7 @@ class MainActivity : Activity() {
                 historyView -> return OverlayFocus.Zone.HISTORY
                 watchView -> return OverlayFocus.Zone.WATCH
                 downloadsView -> return OverlayFocus.Zone.DOWNLOADS
+                channelsView -> return OverlayFocus.Zone.CHANNELS
                 homeView -> return OverlayFocus.Zone.HOME
                 pageErrorView -> return OverlayFocus.Zone.ERROR
                 layout -> return OverlayFocus.Zone.PAGE
@@ -1866,6 +2001,11 @@ class MainActivity : Activity() {
                 if (downloadsFromHome) showHome()
                 else if (!pageErrorView.restoreFocus()) layout.requestFocus()
             }
+            channelsView.visibility == View.VISIBLE -> {
+                channelsView.hide()
+                refreshDownloadChip()
+                if (channelsFromHome) showHome() else layout.requestFocus()
+            }
             homeView.visibility == View.VISIBLE -> confirmExit()
             pageErrorView.visibility == View.VISIBLE -> backFromError()
             else -> confirmCloseTab()
@@ -1900,7 +2040,8 @@ class MainActivity : Activity() {
     }
 
     companion object {
-        private const val CHIP_TIMEOUT_MS = 30_000L
+        private const val CHIP_TIMEOUT_MS = 45_000L
+        private const val PROBE_LATE_DELAY_MS = 2_500L
         private const val CHIP_DONE_MS = 5_000L
         private const val PAGE_PLAYBACK_SUPPRESS_MS = 6_000L
         private const val PAGE_CONTROLS_TIMEOUT_MS = 7_000L

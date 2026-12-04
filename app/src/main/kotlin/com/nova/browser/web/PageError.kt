@@ -34,6 +34,12 @@ object PageError {
         Rule(PageErrorKind.NOT_FOUND) { it == "ERR_NAME_NOT_RESOLVED" || it == "ERR_NAME_RESOLUTION_FAILED" },
         Rule(PageErrorKind.NOT_SECURE) { it.startsWith("ERR_CERT_") || it.startsWith("ERR_SSL_") },
         Rule(PageErrorKind.CONNECTION) { it.startsWith("ERR_CONNECTION_") || it == "ERR_ADDRESS_UNREACHABLE" },
+        // The server dropped the response without finishing it. Not a certificate or a name
+        // problem, and usually gone on the next attempt — [AutoRetry] retries it silently.
+        Rule(PageErrorKind.CONNECTION) {
+            it == "ERR_EMPTY_RESPONSE" || it == "ERR_CONTENT_LENGTH_MISMATCH" ||
+                it == "ERR_RESPONSE_HEADERS_TRUNCATED" || it == "ERR_INCOMPLETE_CHUNKED_ENCODING"
+        },
     )
 
     /** Null means "not an error to show". */

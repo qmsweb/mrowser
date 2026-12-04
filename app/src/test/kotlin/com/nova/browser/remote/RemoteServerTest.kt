@@ -61,7 +61,15 @@ class RemoteServerTest {
         assertEquals(303, post.status)
         assertTrue(
             "expected a redirect to the sent page, was ${post.location}",
-            post.location!!.endsWith("/sent?ok=1")
+            post.location!!.startsWith("/sent?ok=1")
+        )
+        assertTrue(
+            "a page link is not a direct media url",
+            post.location!!.contains("m=0")
+        )
+        assertTrue(
+            "the confirmation should name the host that was sent",
+            post.location!!.contains("h=example.com")
         )
         assertEquals(listOf("https://example.com/watch?v=1"), received)
 
@@ -77,6 +85,13 @@ class RemoteServerTest {
         assertEquals(200, health.status)
         assertEquals("ok", health.body)
 
+        val sentThen = get("$base/sent?ok=1&m=0&h=shahid.mbc.net")
+        assertEquals(200, sentThen.status)
+        Files.write(
+            preview.resolveSibling("pairing-sent-preview.html"),
+            sentThen.body.toByteArray(StandardCharsets.UTF_8)
+        )
+
         val sent = get("$base/sent?ok=1")
         assertEquals(200, sent.status)
         assertTrue(
@@ -86,6 +101,29 @@ class RemoteServerTest {
 
         val missing = get("$base/nope")
         assertEquals(404, missing.status)
+    }
+
+    @Test
+    fun `asset route serves a known name and refuses everything else`() {
+        val remote = RemoteServer(
+            { },
+            { emptyList<Pair<String, String>>() },
+            { name -> if (name == "logo.png") byteArrayOf(1, 2, 3) else null }
+        )
+        server = remote
+        val port = remote.start() ?: run {
+            fail("RemoteServer.start() returned null")
+            return
+        }
+        val base = "http://127.0.0.1:$port"
+
+        val logo = get("$base/a/logo.png")
+        assertEquals(200, logo.status)
+        assertEquals("image/png", logo.contentType)
+
+        assertEquals("unknown names are not on the page", 404, get("$base/a/nope.png").status)
+        assertEquals("only the two page extensions exist", 404, get("$base/a/logo.txt").status)
+        assertEquals("no path parts", 404, get("$base/a/..%2Flogo.png").status)
     }
 
     private fun get(url: String): Response {

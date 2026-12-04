@@ -39,6 +39,7 @@ class StreamSniffer(
     // saw it, cannot fire into the next one.
     private val page = AtomicInteger(0)
 
+
     /**
      * A file the top-level navigation asked for, held back until that navigation commits. A link
      * to a file is requested before anyone knows whether it is a page the WebView will show or an
@@ -206,6 +207,7 @@ class StreamSniffer(
     companion object {
         const val PROGRESSIVE_GRACE_MS = 1500L
         const val ANNOUNCE_COOLDOWN_MS = 1200L
+
 
         private val PLAYABLE = setOf(
             MediaUrlClassifier.MediaKind.MANIFEST_HLS,

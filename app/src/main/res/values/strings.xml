@@ -115,6 +115,17 @@
     <string name="download_repeat_blocked">حُجبت طلبات تنزيل متكررة من هذه الصفحة.</string>
     <string name="download_failed_to_start">تعذّر بدء التنزيل.</string>
     <string name="downloads">التنزيلات</string>
+
+    <!-- Channels: the mock live lineup and its player. -->
+    <string name="channels">القنوات</string>
+    <string name="channels_title">القنوات</string>
+    <string name="channels_subtitle">بث مباشر محاكى — لا يمكن تقديم البث أو تأخيره</string>
+    <string name="channels_empty">لا توجد قنوات بعد.</string>
+    <string name="channel_loading">جارٍ تشغيل القناة…</string>
+    <string name="channel_unavailable">تعذّر جلب قائمة القنوات.</string>
+    <string name="channel_missing">لم تُحدَّد قناة.</string>
+    <string name="channel_error">تعذّر تشغيل البث.</string>
+    <string name="channel_retry">إعادة المحاولة</string>
     <string name="page_menu">قائمة الصفحة</string>
     <string name="sources_title">مصادر الفيديو (%1$d)</string>
     <string name="sources_empty">لم يُكتشف بث في هذه الصفحة بعد.</string>
@@ -141,6 +152,15 @@
     <string name="download_delete_message">سيُحذف %1$s من التنزيلات.</string>
     <string name="download_no_app">لا يوجد تطبيق في هذا التلفاز يفتح هذا الملف.</string>
     <string name="update_failed">فشل التنزيل. حاول مرة أخرى.</string>
+    <string name="update_verifying">جارٍ التحقق من الملف…</string>
+    <string name="update_verified">تم التنزيل والتحقق ✓\n\n%1$s — التوقيع والبصمة مطابقان. ثبّته من صفحة التنزيلات في NOVA.</string>
+    <string name="update_verify_failed">فشل التحقق من الملف: لا يطابق بصمة الإصدار المنشور أو توقيع NOVA.\n\nلا تثبّته، واحذفه من التنزيلات.</string>
+    <string name="update_checking">جارٍ التحقق من التحديث…</string>
+    <string name="update_none">أنت تستخدم أحدث إصدار (%1$s).</string>
+    <string name="update_check_failed">تعذّر الوصول إلى GitHub للتحقق من التحديث.</string>
+    <string name="settings_section_update">التحديث</string>
+    <string name="settings_update_title">تحديث التطبيق</string>
+    <string name="settings_update_value">الإصدار %1$s</string>
     <string name="update_manual">لا يستطيع NOVA حفظ الملف على هذا الجهاز.\n\nافتح هذا الرابط على جهاز آخر:\n%1$s\n\nأو استخدم Obtainium ليبقي NOVA محدّثًا.</string>
     <string name="obtainium_title">Obtainium غير مثبّت</string>
     <string name="obtainium_message">يثبّت Obtainium التطبيقات مباشرة من إصدارات GitHub ويبقيها محدّثة — ومنها NOVA.\n\nللحصول عليه، افتح صفحته في NOVA، ونزّل APK من إصداراته، وثبّته من صفحة التنزيلات:\n\n%1$s</string>

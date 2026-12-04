@@ -45,6 +45,18 @@ class MediaMimeTypeTest {
         assertNull(MediaMimeType.kindOf("video/mp4", "https://x.net/v/init.mp4"))
     }
 
+    @Test fun `a url read off the page's own video element is a whole file`() {
+        val hint = MediaMimeType.ELEMENT_HINT
+        // hls.js/dash.js swap the src for the manifest: still a manifest
+        assertEquals(MediaKind.MANIFEST_HLS, MediaMimeType.kindOf(hint, "https://x.net/live/master.m3u8"))
+        // an opaque CDN endpoint the page plays directly: a whole file, not a segment
+        assertEquals(MediaKind.PROGRESSIVE, MediaMimeType.kindOf(hint, "https://cdn.net/media/8f3c1"))
+        assertEquals(MediaKind.PROGRESSIVE, MediaMimeType.kindOf(hint, "https://cdn.net/v?file=abc"))
+        // but a segment-shaped url stays a segment
+        assertEquals(MediaKind.SEGMENT, MediaMimeType.kindOf(hint, "https://cdn.net/dash/seg-12"))
+        assertEquals(MediaKind.SEGMENT, MediaMimeType.kindOf(hint, "https://cdn.net/v/init.mp4"))
+    }
+
     @Test fun `octet-stream follows the url shape`() {
         assertEquals(MediaKind.PROGRESSIVE, MediaMimeType.kindOf("application/octet-stream", "https://x.net/movie.mp4"))
         assertEquals(MediaKind.SEGMENT, MediaMimeType.kindOf("application/octet-stream", "https://x.net/v/init.mp4"))

@@ -116,11 +116,11 @@ class ChannelOverlayPanel(context: Context) : FrameLayout(context) {
         row(context.getString(R.string.overlay_font), { fontName(settings.font) }) { d ->
             settings = settings.copy(font = other(settings.font, d)); push()
         }
-        row(context.getString(R.string.overlay_bg), { colorName(settings.bgColor, OverlaySettings.BG_COLORS) }) { d ->
-            settings = settings.copy(bgColor = cycle(OverlaySettings.BG_COLORS, settings.bgColor, d)); push()
+        row(context.getString(R.string.overlay_bg), { colorName(settings.bgColor, OverlaySettings.BG_COLORS, false) }) { d ->
+            settings = settings.copy(bgColor = cycleColor(OverlaySettings.BG_COLORS, settings.bgColor, d)); push()
         }
-        row(context.getString(R.string.overlay_fg), { colorName(settings.textColor, OverlaySettings.TEXT_COLORS) }) { d ->
-            settings = settings.copy(textColor = cycle(OverlaySettings.TEXT_COLORS, settings.textColor, d)); push()
+        row(context.getString(R.string.overlay_fg), { colorName(settings.textColor, OverlaySettings.TEXT_COLORS, true) }) { d ->
+            settings = settings.copy(textColor = cycleColor(OverlaySettings.TEXT_COLORS, settings.textColor, d)); push()
         }
         row(context.getString(R.string.overlay_text_size), { "${settings.textSizeSp}" }) { d ->
             settings = settings.copy(
@@ -217,11 +217,19 @@ class ChannelOverlayPanel(context: Context) : FrameLayout(context) {
         }
     )
 
-    private fun colorName(color: Int, palette: List<Int>): String {
+    private fun colorName(color: Int?, palette: List<Int>, text: Boolean): String {
+        if (color == null) return context.getString(R.string.overlay_clock_channel)
         val i = palette.indexOf(color)
         if (i < 0) return context.getString(R.string.overlay_color_custom)
-        val names = if (palette === OverlaySettings.BG_COLORS) BG_NAMES else TEXT_NAMES
+        val names = if (text) TEXT_NAMES else BG_NAMES
         return context.getString(names[i.coerceIn(0, names.lastIndex)])
+    }
+
+    /** null (= the channel's colour) is the first stop of every colour row. */
+    private fun cycleColor(palette: List<Int>, current: Int?, d: Int): Int? {
+        val order: List<Int?> = listOf(null) + palette
+        val i = order.indexOf(current).let { if (it < 0) 0 else it }
+        return order[((i + d) % order.size + order.size) % order.size]
     }
 
     private fun otherMode(mode: TickerMode?, d: Int): TickerMode? {

@@ -34,6 +34,7 @@ import com.nova.browser.catalog.ChannelRepository
 import com.nova.browser.catalog.ChannelSchedule
 import com.nova.browser.catalog.ChannelSlot
 import com.nova.browser.catalog.ChannelStore
+import com.nova.browser.catalog.ProgramCards
 import com.nova.browser.catalog.ScheduleStore
 import com.nova.browser.web.DesktopUserAgent
 import java.io.File
@@ -92,6 +93,8 @@ class ChannelActivity : Activity() {
     private var newsItems: List<String> = emptyList()
     private var feedItems: List<String> = emptyList()
     private var feedUrl: String? = null
+    /** The exact card list last handed to the ticker, so a schedule tick only redraws on change. */
+    private var shownCards: List<String> = emptyList()
 
     /** The slot on air, so a schedule change is noticed once; and its URL, so a retry is a retry. */
     private var onAirIndex = -1
@@ -123,6 +126,17 @@ class ChannelActivity : Activity() {
         override fun run() {
             fetchNews()
             handler.postDelayed(this, NEWS_REFRESH_MS)
+        }
+    }
+
+    /** Rebuilds the programme cards every minute, redrawing only when the cards actually changed. */
+    private val cardsRefresher = object : Runnable {
+        override fun run() {
+            val current = channel
+            if (current?.ticker?.scheduleCards == true && tickerItemsFor(current) != shownCards) {
+                applyOverlays()
+            }
+            handler.postDelayed(this, CARDS_REFRESH_MS)
         }
     }
 
@@ -464,8 +478,14 @@ class ChannelActivity : Activity() {
         val current = channel ?: return
         val on = overlaySettings.tickerOn ?: (current.ticker?.enabled == true)
         val mode = overlaySettings.mode ?: current.ticker?.mode ?: TickerMode.MARQUEE
-        val news = feedItems.ifEmpty { newsItems }
-        newsTicker.apply(overlaySettings, mode, news)
+        val news = tickerItemsFor(current)
+        shownCards = news
+        // The viewer's colours win; the channel's file is the suggestion; the app's are the last word.
+        val look = overlaySettings.copy(
+            bgColor = overlaySettings.bgColor ?: current.ticker?.bgColor ?: OverlaySettings.DEFAULT_BG,
+            textColor = overlaySettings.textColor ?: current.ticker?.textColor ?: OverlaySettings.DEFAULT_TEXT
+        )
+        newsTicker.apply(look, mode, news)
         if (on && news.isNotEmpty() && !isFinishing && !isDestroyed) newsTicker.start() else newsTicker.stop()
 
         val visible = overlaySettings.clockOverride ?: current.showClock
@@ -476,6 +496,22 @@ class ChannelActivity : Activity() {
             TickerFont.SYSTEM ->
                 android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
         }
+    }
+
+    /**
+     * What the bar carries: the channel's messages (or the feed's headlines), and — when the
+     * channel asks for it — its programme guide, interleaved so both are seen.
+     */
+    private fun tickerItemsFor(current: Channel): List<String> {
+        val messages = feedItems.ifEmpty { newsItems }
+        if (current.ticker?.scheduleCards != true || slots.isEmpty()) return messages
+        val cards = ProgramCards.build(slots, secondOfDay())
+        return ProgramCards.interleave(cards, messages)
+    }
+
+    private fun secondOfDay(): Int {
+        val now = Calendar.getInstance()
+        return now.get(Calendar.HOUR_OF_DAY) * 3600 + now.get(Calendar.MINUTE) * 60 + now.get(Calendar.SECOND)
     }
 
     /** The channel's own headlines and its feed, fetched off the UI thread; failures keep the old. */
@@ -612,6 +648,8 @@ class ChannelActivity : Activity() {
         if (overlaySettings.tickerOn ?: (channel?.ticker?.enabled == true)) newsTicker.start()
         handler.removeCallbacks(newsRefresher)
         handler.post(newsRefresher)
+        handler.removeCallbacks(cardsRefresher)
+        handler.post(cardsRefresher)
     }
 
     override fun onStop() {
@@ -619,6 +657,7 @@ class ChannelActivity : Activity() {
         handler.removeCallbacks(ticker)
         handler.removeCallbacks(scheduleRefresher)
         handler.removeCallbacks(newsRefresher)
+        handler.removeCallbacks(cardsRefresher)
         newsTicker.stop()
         player?.pause()
     }
@@ -628,6 +667,7 @@ class ChannelActivity : Activity() {
         handler.removeCallbacks(ticker)
         handler.removeCallbacks(scheduleRefresher)
         handler.removeCallbacks(newsRefresher)
+        handler.removeCallbacks(cardsRefresher)
         newsTicker.stop()
         playerView.player = null
         player?.release()
@@ -645,6 +685,9 @@ class ChannelActivity : Activity() {
 
         /** How often the news feed is pulled again (the app's own cache follows the feed's ttl). */
         private const val NEWS_REFRESH_MS = 6 * 60 * 1000L
+
+        /** How often the "الآن / التالي" cards are recomputed; they only redraw on a change. */
+        private const val CARDS_REFRESH_MS = 60 * 1000L
 
         /** The logo ruler: MENU opens it, LEFT/RIGHT step by [LOGO_STEP_DP], OK keeps it. */
         private const val LOGO_PREFS = "channel_logo_v2"

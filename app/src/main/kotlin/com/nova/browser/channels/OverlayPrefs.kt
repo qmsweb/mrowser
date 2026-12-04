@@ -13,6 +13,9 @@ object OverlayPrefs {
 
     private const val FILE = "channel_overlay_v1"
 
+    /** Stored value for "no choice": the channel's suggestion applies. */
+    private const val NONE = Int.MIN_VALUE
+
     fun load(context: Context): OverlaySettings {
         val p = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
         val d = OverlaySettings()
@@ -24,8 +27,8 @@ object OverlayPrefs {
                 else -> null
             },
             font = enumOf(p.getString("ticker_font", null), d.font),
-            bgColor = p.getInt("ticker_bg", d.bgColor),
-            textColor = p.getInt("ticker_fg", d.textColor),
+            bgColor = p.getInt("ticker_bg", NONE).takeIf { it != NONE },
+            textColor = p.getInt("ticker_fg", NONE).takeIf { it != NONE },
             textSizeSp = p.getInt("ticker_text_sp", d.textSizeSp)
                 .coerceIn(TickerLayout.MIN_TEXT_SP, TickerLayout.MAX_TEXT_SP),
             heightDp = p.getInt("ticker_height", d.heightDp)
@@ -52,8 +55,8 @@ object OverlayPrefs {
             .putInt("ticker_on", when (s.tickerOn) { false -> 0; true -> 1; null -> -1 })
             .putString("ticker_mode", s.mode?.name)
             .putString("ticker_font", s.font.name)
-            .putInt("ticker_bg", s.bgColor)
-            .putInt("ticker_fg", s.textColor)
+            .putInt("ticker_bg", s.bgColor ?: NONE)
+            .putInt("ticker_fg", s.textColor ?: NONE)
             .putInt("ticker_text_sp", s.textSizeSp)
             .putInt("ticker_height", s.heightDp)
             .putInt("ticker_bottom", s.bottomDp)

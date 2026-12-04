@@ -54,4 +54,27 @@ class TickerJsonTest {
         val parsed = ChannelJson.parse("""{"channels":[{"id":"b","name":"ب","schedule":"https://x/s.json"}]}""")
         assertNull(parsed!!.channels.single().ticker)
     }
+
+    @Test fun `a schedule-only ticker with the channel's colours parses`() {
+        val spec = TickerJson.parse(
+            org.json.JSONObject(
+                """{"enabled":true,"mode":"card","scheduleCards":true,"bg":"#102A56","fg":"#FFD54F","items":["رسالة"]}"""
+            )
+        )
+        assertEquals(true, spec!!.scheduleCards)
+        assertEquals(0xFF102A56.toInt(), spec.bgColor)
+        assertEquals(0xFFFFD54F.toInt(), spec.textColor)
+    }
+
+    @Test fun `a ticker that only plays the guide is still a ticker`() {
+        val spec = TickerJson.parse(org.json.JSONObject("""{"scheduleCards":true}"""))
+        assertEquals(true, spec?.scheduleCards)
+    }
+
+    @Test fun `only a real hex colour is a colour`() {
+        assertNull(TickerJson.colorOf("blue"))
+        assertNull(TickerJson.colorOf("#12345"))
+        assertEquals(0xFF102A56.toInt(), TickerJson.colorOf("#102A56"))
+        assertEquals(0x80102A56.toInt(), TickerJson.colorOf("#80102A56"))
+    }
 }

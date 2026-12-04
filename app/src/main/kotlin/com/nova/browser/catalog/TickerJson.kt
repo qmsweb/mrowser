@@ -20,7 +20,13 @@ data class TickerSpec(
     val enabled: Boolean = false,
     val mode: TickerMode? = null,
     val items: List<String> = emptyList(),
-    val feed: String? = null
+    val feed: String? = null,
+    /** Merge the channel's own programme guide into the cards ("الآن" / "التالي" …). */
+    val scheduleCards: Boolean = false,
+    /** The channel's suggested bar colour; the viewer's own choice wins when set. */
+    val bgColor: Int? = null,
+    /** The channel's suggested text colour, as above. */
+    val textColor: Int? = null
 )
 
 object TickerJson {
@@ -45,13 +51,19 @@ object TickerJson {
             "marquee", "scroll", "تمرير" -> TickerMode.MARQUEE
             else -> null
         }
+        val scheduleCards = o.optBoolean("scheduleCards", false) || o.optBoolean("schedule_cards", false)
+        val bg = colorOf(o.optString("bg").ifBlank { o.optString("background") })
+        val fg = colorOf(o.optString("fg").ifBlank { o.optString("text") })
         // A ticker with nothing to say is not a ticker.
-        if (items.isEmpty() && feed == null) return null
+        if (items.isEmpty() && feed == null && !scheduleCards) return null
         return TickerSpec(
             enabled = o.optBoolean("enabled", false),
             mode = mode,
             items = items,
-            feed = feed
+            feed = feed,
+            scheduleCards = scheduleCards,
+            bgColor = bg,
+            textColor = fg
         )
     }
 
@@ -69,7 +81,20 @@ object TickerJson {
             parts += "\"items\":[" + spec.items.joinToString(",") { "\"" + esc(it) + "\"" } + "]"
         }
         spec.feed?.let { parts += "\"feed\":\"" + esc(it) + "\"" }
+        if (spec.scheduleCards) parts += "\"scheduleCards\":true"
+        spec.bgColor?.let { parts += "\"bg\":\"#" + String.format("%06X", it and 0xFFFFFF) + "\"" }
+        spec.textColor?.let { parts += "\"fg\":\"#" + String.format("%06X", it and 0xFFFFFF) + "\"" }
         return "{" + parts.joinToString(",") + "}"
+    }
+
+    /** "#RRGGBB" or "#AARRGGBB" → ARGB int; anything else is no colour at all. */
+    fun colorOf(value: String?): Int? {
+        val hex = value?.trim()?.removePrefix("#") ?: return null
+        return when (hex.length) {
+            6 -> ("FF" + hex).toLongOrNull(16)?.toInt()
+            8 -> hex.toLongOrNull(16)?.toInt()
+            else -> null
+        }
     }
 
     private fun esc(value: String): String = buildString(value.length) {

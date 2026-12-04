@@ -1,5 +1,5 @@
 {
-  "version": 7,
+  "version": 8,
   "note": "Order, names, logos and each channel's optional news ticker. Each channel's programmes live in their own file under catalog/channels/; demo.json is a template that no channel points at.",
   "channels": [
     {
@@ -35,7 +35,20 @@
         "bottom": 28,
         "size": 120
       },
-      "schedule": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/channels/spacetoon.json"
+      "schedule": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/channels/spacetoon.json",
+      "ticker": {
+        "enabled": true,
+        "mode": "card",
+        "scheduleCards": true,
+        "bg": "#102A56",
+        "fg": "#FFD54F",
+        "items": [
+          "رسالة من أسرة سبيستون: أهلًا بكم في بثنا التجريبي، ونتمنى لكم مشاهدة ممتعة",
+          "من أسرة القناة: شاركونا آراءكم في الحلقات، فرسائلكم هي التي ترسم البرنامج",
+          "رسالة إلى متابعينا الصغار: المحقق كونان يعود كل يوم بحلقة جديدة بعد العصر",
+          "من أسرة سبيستون: شكرًا لكل من راسلنا — ونعتذر عن تأخر الرد في العطلة"
+        ]
+      }
     }
   ]
 }

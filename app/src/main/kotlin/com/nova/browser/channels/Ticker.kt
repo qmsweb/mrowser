@@ -20,9 +20,10 @@ data class OverlaySettings(
     /** null = the channel's file decides, else [TickerMode.MARQUEE]. */
     val mode: TickerMode? = null,
     val font: TickerFont = TickerFont.THMANYAH,
-    /** ARGB. The default is the app's own dark bar with the red accent as the text. */
-    val bgColor: Int = DEFAULT_BG,
-    val textColor: Int = DEFAULT_TEXT,
+    /** ARGB; null = the channel's own suggestion, else [DEFAULT_BG]. */
+    val bgColor: Int? = null,
+    /** ARGB; null = the channel's own suggestion, else [DEFAULT_TEXT]. */
+    val textColor: Int? = null,
     val textSizeSp: Int = 20,
     val heightDp: Int = 52,
     val bottomDp: Int = 28,

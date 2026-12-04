@@ -103,12 +103,14 @@ class NewsTickerView @JvmOverloads constructor(
     // ---------------------------------------------------------------- drawing
 
     private fun renderChrome() {
-        label.setTextColor(settings.textColor)
+        // The activity resolves the colours before handing the settings over; the defaults are
+        // only a belt-and-braces for a caller that did not.
+        label.setTextColor(settings.textColor ?: OverlaySettings.DEFAULT_TEXT)
         label.textSize = settings.textSizeSp.toFloat()
         label.typeface = typefaceOf(settings.font)
         label.setPadding(dpx(20), 0, dpx(20), 0)
         bar.background = GradientDrawable().apply {
-            setColor(settings.bgColor)
+            setColor(settings.bgColor ?: OverlaySettings.DEFAULT_BG)
             cornerRadius = dpx(4).toFloat()
         }
         applyInsets()

@@ -1,13 +1,43 @@
 {
-  "version": 1,
+  "version": 2,
   "updated": "2026-12-04",
+  "note": "بث تجريبي: الفيديو التجريبي من منتصف الليل حتى 16:43، ثم حلقات المحقق كونان (الجزء السابع) من 6 إلى 10 متتالية بلا فواصل، وأولها يبدأ 16:43:00.",
   "programs": [
     {
       "title": "سبيستون — بث تجريبي",
-      "start": "00:00",
+      "start": "00:00:00",
       "seconds": 58,
       "url": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/streams/spacetoon_demo.mp4"
+    },
+    {
+      "title": "المحقق كونان — الحلقة 6",
+      "start": "16:43:00",
+      "seconds": 1440,
+      "url": "https://ccdko80.com/videos/c7/c-ep6s7.mp4"
+    },
+    {
+      "title": "المحقق كونان — الحلقة 7",
+      "start": "17:07:00",
+      "seconds": 1444,
+      "url": "https://ccdko80.com/videos/c7/c-ep7s7.mp4"
+    },
+    {
+      "title": "المحقق كونان — الحلقة 8",
+      "start": "17:31:04",
+      "seconds": 1370,
+      "url": "https://ccdko80.com/videos/c7/c-ep8s7.mp4"
+    },
+    {
+      "title": "المحقق كونان — الحلقة 9",
+      "start": "17:53:54",
+      "seconds": 1437,
+      "url": "https://ccdko80.com/videos/c7/c-ep9s7.mp4"
+    },
+    {
+      "title": "المحقق كونان — الحلقة 10",
+      "start": "18:17:51",
+      "seconds": 1418,
+      "url": "https://ccdko80.com/videos/c7/c-ep10s7.mp4"
     }
-  ],
-  "note": "بث تجريبي: فيديو واحد يتكرر على مدار اليوم."
+  ]
 }

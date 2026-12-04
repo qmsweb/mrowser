@@ -39,6 +39,20 @@ class ChannelScheduleJsonTest {
         assertEquals(435, schedule.slots[0].startMinute)
     }
 
+    @Test fun `seconds of day carry a schedule that does not land on the minute`() {
+        assertEquals(60184, ChannelScheduleJson.secondsOfDay("16:43:04"))
+        assertEquals(60184, ChannelScheduleJson.secondsOfDay(" 16:43:04 "))
+        assertEquals(510 * 60, ChannelScheduleJson.secondsOfDay("08:30"))
+        assertEquals(510, ChannelScheduleJson.minutesOf("08:30:59"))
+        assertNull(ChannelScheduleJson.secondsOfDay("16:43:60"))
+        assertNull(ChannelScheduleJson.secondsOfDay("16:43:04:01"))
+        val schedule = ChannelScheduleJson.parse(
+            """{"programs":[{"start":"16:43:04","url":"https://x/a.mp4","seconds":1444}]}"""
+        )!!
+        assertEquals(60184, schedule.slots[0].startSecond)
+        assertEquals(1003, schedule.slots[0].startMinute)
+    }
+
     @Test fun `minutes of day`() {
         assertEquals(510, ChannelScheduleJson.minutesOf("08:30"))
         assertEquals(510, ChannelScheduleJson.minutesOf(" 8:30 "))

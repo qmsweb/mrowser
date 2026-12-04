@@ -9,7 +9,7 @@ import org.junit.Test
 class ChannelLiveTest {
 
     private fun slot(startMinute: Int, seconds: Int, url: String = "https://cdn.net/$startMinute") =
-        ChannelSlot("برنامج", startMinute, seconds, url)
+        ChannelSlot("برنامج", startMinute * 60, seconds, url)
 
     private val lineup = listOf(
         slot(0, 3600, "https://cdn.net/night"),

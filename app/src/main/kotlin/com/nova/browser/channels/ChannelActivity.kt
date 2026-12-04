@@ -63,6 +63,8 @@ class ChannelActivity : Activity() {
 
     private lateinit var playerView: PlayerView
     private lateinit var clock: TextView
+    private lateinit var newsTicker: NewsTickerView
+    private lateinit var panel: ChannelOverlayPanel
     private lateinit var logo: AnimatedLogoView
     private lateinit var status: View
     private lateinit var statusText: TextView
@@ -84,6 +86,12 @@ class ChannelActivity : Activity() {
 
     /** The channel's current programmes, replaced whenever its own file changes. */
     private var slots: List<ChannelSlot> = emptyList()
+
+    /** The viewer's look for the ticker and the clock, and the headlines to show in them. */
+    private var overlaySettings = OverlaySettings()
+    private var newsItems: List<String> = emptyList()
+    private var feedItems: List<String> = emptyList()
+    private var feedUrl: String? = null
 
     /** The slot on air, so a schedule change is noticed once; and its URL, so a retry is a retry. */
     private var onAirIndex = -1
@@ -110,6 +118,14 @@ class ChannelActivity : Activity() {
         }
     }
 
+    /** Pulls the news feed again, so the ticker does not sit on the headlines of the morning. */
+    private val newsRefresher = object : Runnable {
+        override fun run() {
+            fetchNews()
+            handler.postDelayed(this, NEWS_REFRESH_MS)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.channel_activity)
@@ -117,6 +133,28 @@ class ChannelActivity : Activity() {
 
         playerView = findViewById(R.id.channelPlayerView)
         clock = findViewById(R.id.channelClock)
+        newsTicker = findViewById(R.id.channelTicker)
+        overlaySettings = OverlayPrefs.load(this)
+        panel = ChannelOverlayPanel(this)
+        findViewById<FrameLayout>(R.id.channelRoot)?.addView(
+            panel,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+        panel.bind(
+            onChanged = { updated ->
+                overlaySettings = updated
+                OverlayPrefs.save(this, updated)
+                applyOverlays()
+            },
+            onEditLogo = {
+                panel.close()
+                openLogoEditor()
+            },
+            onClose = { panel.close() }
+        )
         logo = findViewById(R.id.channelLogo)
         status = findViewById(R.id.channelStatus)
         statusText = findViewById(R.id.channelStatusText)
@@ -175,7 +213,10 @@ class ChannelActivity : Activity() {
         onAirIndex = -1
         onAirUrl = null
         applyLogo(found.logo)
-        clock.visibility = if (found.showClock) View.VISIBLE else View.GONE
+        feedUrl = found.ticker?.feed
+        newsItems = found.ticker?.items.orEmpty()
+        feedItems = emptyList()
+        applyOverlays()
         showStatus(getString(R.string.channel_loading))
         // The lineup carries no programmes: this channel's own file does.
         repository?.schedule(found, force = false) { schedule ->
@@ -388,11 +429,18 @@ class ChannelActivity : Activity() {
             if (isFinishing || isDestroyed) return@refreshNow
             val updated = catalog?.channels?.firstOrNull { it.id == current.id }
             if (updated != null && updated != channel) {
-                if (updated.logo != channel?.logo) applyLogo(updated.logo)
-                if (updated.showClock != channel?.showClock) {
-                    clock.visibility = if (updated.showClock) View.VISIBLE else View.GONE
-                }
+                val before = channel
+                if (updated.logo != before?.logo) applyLogo(updated.logo)
                 channel = updated
+                if (updated.ticker != before?.ticker) {
+                    feedUrl = updated.ticker?.feed
+                    newsItems = updated.ticker?.items.orEmpty()
+                    feedItems = emptyList()
+                    fetchNews()
+                }
+                if (updated.ticker != before?.ticker || updated.showClock != before?.showClock) {
+                    applyOverlays()
+                }
             }
         }
         repo.schedule(current, force = true) { schedule ->
@@ -406,6 +454,44 @@ class ChannelActivity : Activity() {
         if (schedule == null || schedule.slots == slots) return
         slots = schedule.slots
         syncSchedule()
+    }
+
+    /**
+     * Shows or hides the ticker and the clock as the viewer set them, falling back to what the
+     * channel's own file asks for. Called on every change, so the panel shows its effect at once.
+     */
+    private fun applyOverlays() {
+        val current = channel ?: return
+        val on = overlaySettings.tickerOn ?: (current.ticker?.enabled == true)
+        val mode = overlaySettings.mode ?: current.ticker?.mode ?: TickerMode.MARQUEE
+        val news = feedItems.ifEmpty { newsItems }
+        newsTicker.apply(overlaySettings, mode, news)
+        if (on && news.isNotEmpty() && !isFinishing && !isDestroyed) newsTicker.start() else newsTicker.stop()
+
+        val visible = overlaySettings.clockOverride ?: current.showClock
+        clock.visibility = if (visible) View.VISIBLE else View.GONE
+        clock.textSize = overlaySettings.clockSizeSp.toFloat()
+        clock.typeface = when (overlaySettings.clockFont) {
+            TickerFont.THMANYAH -> Thmanyah.typeface(this, Thmanyah.WEIGHT_MEDIUM)
+            TickerFont.SYSTEM ->
+                android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+        }
+    }
+
+    /** The channel's own headlines and its feed, fetched off the UI thread; failures keep the old. */
+    private fun fetchNews() {
+        val url = feedUrl ?: return
+        val exec = io ?: return
+        exec.execute {
+            val body = NewsFetcher.fetch(url) ?: return@execute
+            val parsed = NewsFeed.parse(body)
+            if (parsed.isEmpty()) return@execute
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                feedItems = parsed
+                applyOverlays()
+            }
+        }
     }
 
     private fun updateClock() {
@@ -431,7 +517,16 @@ class ChannelActivity : Activity() {
         // MENU opens a small on-screen ruler for the logo: no rebuild, no GitHub edit, just the
         // remote in hand. LEFT/RIGHT move it, OK keeps the value, BACK puts it back.
         if (keyCode == KeyEvent.KEYCODE_MENU) {
-            if (editingLogo) closeLogoEditor(save = false) else openLogoEditor()
+            when {
+                editingLogo -> closeLogoEditor(save = false)
+                panel.isOpen() -> panel.close()
+                else -> panel.show(overlaySettings, channel?.name.orEmpty())
+            }
+            return true
+        }
+        // BACK closes the settings panel instead of leaving the channel.
+        if (panel.isOpen() && keyCode == KeyEvent.KEYCODE_BACK) {
+            panel.close()
             return true
         }
         if (editingLogo) {
@@ -514,12 +609,17 @@ class ChannelActivity : Activity() {
         // On the way back in, the lineup may have been edited while the player was paused.
         handler.removeCallbacks(scheduleRefresher)
         handler.post(scheduleRefresher)
+        if (overlaySettings.tickerOn ?: (channel?.ticker?.enabled == true)) newsTicker.start()
+        handler.removeCallbacks(newsRefresher)
+        handler.post(newsRefresher)
     }
 
     override fun onStop() {
         super.onStop()
         handler.removeCallbacks(ticker)
         handler.removeCallbacks(scheduleRefresher)
+        handler.removeCallbacks(newsRefresher)
+        newsTicker.stop()
         player?.pause()
     }
 
@@ -527,6 +627,8 @@ class ChannelActivity : Activity() {
         super.onDestroy()
         handler.removeCallbacks(ticker)
         handler.removeCallbacks(scheduleRefresher)
+        handler.removeCallbacks(newsRefresher)
+        newsTicker.stop()
         playerView.player = null
         player?.release()
         player = null
@@ -540,6 +642,9 @@ class ChannelActivity : Activity() {
 
         /** How often the channel file is re-read while the channel plays: an edit lands within it. */
         private const val SCHEDULE_CHECK_MS = 5 * 60 * 1000L
+
+        /** How often the news feed is pulled again (the app's own cache follows the feed's ttl). */
+        private const val NEWS_REFRESH_MS = 6 * 60 * 1000L
 
         /** The logo ruler: MENU opens it, LEFT/RIGHT step by [LOGO_STEP_DP], OK keeps it. */
         private const val LOGO_PREFS = "channel_logo_v2"

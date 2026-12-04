@@ -16,7 +16,9 @@ data class Channel(
     /** Where this channel's schedule lives: an absolute URL, or a path under the catalog folder. */
     val scheduleUrl: String,
     /** Whether the player shows its clock; the lineup file decides, and defaults to on. */
-    val showClock: Boolean = true
+    val showClock: Boolean = true,
+    /** The channel's news ticker: what it says, and whether it starts on. Null = no ticker. */
+    val ticker: TickerSpec? = null
 )
 
 /** Where a channel's logo sits, and what it is: a still image and/or an animated GIF. */
@@ -65,7 +67,8 @@ object ChannelJson {
                 name = name,
                 logo = parseLogo(o.opt("logo")),
                 scheduleUrl = schedule,
-                showClock = o.optBoolean("clock", true)
+                showClock = o.optBoolean("clock", true),
+                ticker = TickerJson.parse(o.opt("ticker"))
             )
         }
         return ChannelCatalog(channels)
@@ -122,6 +125,7 @@ object ChannelJson {
             append("\",\"logo\":").append(logoJson(channel.logo))
             append(",\"schedule\":\"").append(esc(channel.scheduleUrl)).append("\"")
             if (!channel.showClock) append(",\"clock\":false")
+            if (channel.ticker != null) append(",\"ticker\":").append(TickerJson.toJson(channel.ticker))
             append("}")
         }
         append("]}")

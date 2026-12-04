@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One settings row of the channel overlay panel: label on the right (RTL), value on the left.
+     LEFT/RIGHT change the value, OK steps it forward. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    style="@style/Widget.Mrowser.SettingsRow"
+    android:layout_width="match_parent"
+    android:layout_height="54dp">
+
+    <TextView
+        android:id="@+id/overlayRowLabel"
+        style="@style/Mrowser.SettingsLabel" />
+
+    <TextView
+        android:id="@+id/overlayRowValue"
+        style="@style/Mrowser.SettingsValue" />
+</LinearLayout>

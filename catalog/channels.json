@@ -1,6 +1,6 @@
 {
-  "version": 6,
-  "note": "Order, names and logos only. Each channel's programmes live in their own file under catalog/channels/; demo.json is a template that no channel points at.",
+  "version": 7,
+  "note": "Order, names, logos and each channel's optional news ticker. Each channel's programmes live in their own file under catalog/channels/; demo.json is a template that no channel points at.",
   "channels": [
     {
       "id": "ONETV1",
@@ -12,7 +12,17 @@
         "top": 35,
         "size": 80
       },
-      "schedule": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/channels/onetv1.json"
+      "schedule": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/channels/onetv1.json",
+      "ticker": {
+        "enabled": true,
+        "mode": "marquee",
+        "items": [
+          "مرحبًا بكم في بث NOVA التجريبي — تابعونا",
+          "شريط الأخبار اختياري: اضغط MENU لضبط لونه وخطه وموضعه",
+          "عناوين الأخبار تُحدَّث تلقائيًا من الخلاصة الإخبارية"
+        ],
+        "feed": "https://feeds.bbci.co.uk/arabic/rss.xml"
+      }
     },
     {
       "id": "spacetoon",

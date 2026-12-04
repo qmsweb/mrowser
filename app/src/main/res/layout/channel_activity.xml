@@ -4,6 +4,7 @@
      containers are laid out LTR so "end" is always the visual right, whatever the locale. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/channelRoot"
     android:layoutDirection="ltr"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -42,6 +43,12 @@
         android:shadowDy="1"
         android:textColor="#F4F4F6"
         android:textSize="20sp" />
+
+    <com.nova.browser.channels.NewsTickerView
+        android:id="@+id/channelTicker"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone" />
 
     <TextView
         android:id="@+id/channelLogoHint"

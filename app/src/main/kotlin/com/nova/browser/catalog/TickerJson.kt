@@ -1,0 +1,87 @@
+package com.nova.browser.catalog
+
+import com.nova.browser.channels.TickerMode
+
+/**
+ * What a channel's lineup entry says about its news ticker: whether it starts on, which mode, and
+ * where the headlines come from. Pure parsing; the look (colours, font, size, position) belongs to
+ * the viewer's own settings in [com.nova.browser.channels.OverlaySettings].
+ *
+ * ```json
+ * "ticker": {
+ *   "enabled": true,
+ *   "mode": "marquee",              // or "card"
+ *   "items": ["عاجل …", "…"],        // shown before/without a feed
+ *   "feed": "https://…/rss.xml"      // optional: its headlines replace items
+ * }
+ * ```
+ */
+data class TickerSpec(
+    val enabled: Boolean = false,
+    val mode: TickerMode? = null,
+    val items: List<String> = emptyList(),
+    val feed: String? = null
+)
+
+object TickerJson {
+
+    private const val MAX_ITEMS = 30
+    private const val MAX_ITEM_CHARS = 300
+
+    fun parse(value: Any?): TickerSpec? {
+        val o = value as? org.json.JSONObject ?: return null
+        val items = ArrayList<String>()
+        val array = o.optJSONArray("items")
+        if (array != null) {
+            for (i in 0 until minOf(array.length(), MAX_ITEMS)) {
+                val text = array.optString(i).trim()
+                if (text.isNotEmpty()) items += text.take(MAX_ITEM_CHARS)
+            }
+        }
+        val feed = o.optString("feed").trim()
+            .takeIf { it.startsWith("http://") || it.startsWith("https://") }
+        val mode = when (o.optString("mode").trim().lowercase()) {
+            "card", "كارت", "بطاقة" -> TickerMode.CARD
+            "marquee", "scroll", "تمرير" -> TickerMode.MARQUEE
+            else -> null
+        }
+        // A ticker with nothing to say is not a ticker.
+        if (items.isEmpty() && feed == null) return null
+        return TickerSpec(
+            enabled = o.optBoolean("enabled", false),
+            mode = mode,
+            items = items,
+            feed = feed
+        )
+    }
+
+    fun toJson(spec: TickerSpec?): String {
+        if (spec == null) return "null"
+        val parts = ArrayList<String>()
+        parts += "\"enabled\":" + spec.enabled
+        spec.mode?.let {
+            parts += "\"mode\":\"" + when (it) {
+                TickerMode.MARQUEE -> "marquee"
+                TickerMode.CARD -> "card"
+            } + "\""
+        }
+        if (spec.items.isNotEmpty()) {
+            parts += "\"items\":[" + spec.items.joinToString(",") { "\"" + esc(it) + "\"" } + "]"
+        }
+        spec.feed?.let { parts += "\"feed\":\"" + esc(it) + "\"" }
+        return "{" + parts.joinToString(",") + "}"
+    }
+
+    private fun esc(value: String): String = buildString(value.length) {
+        value.forEach { c ->
+            when (c) {
+                '\\' -> append("\\\\")
+                '"' -> append("\\\"")
+                '\n' -> append("\\n")
+                '\r' -> append("\\r")
+                '\t' -> append("\\t")
+                else -> append(c)
+            }
+        }
+    }
+}

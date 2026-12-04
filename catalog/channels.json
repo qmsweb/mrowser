@@ -8,9 +8,9 @@
       "logo": {
         "url": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/logos/onetv1.png",
         "anchor": "topRight",
-        "right": 28,
-        "top": 28,
-        "size": 110
+        "right": 35,
+        "top": 35,
+        "size": 80
       },
       "schedule": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/channels/onetv1.json"
     },

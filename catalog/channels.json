@@ -1,5 +1,5 @@
 {
-  "version": 10,
+  "version": 11,
   "note": "Order, names, logos and each channel's optional news ticker. Each channel's programmes live in their own file under catalog/channels/; demo.json is a template that no channel points at.",
   "channels": [
     {
@@ -49,11 +49,11 @@
           "من أسرة سبيستون: شكرًا لكل من راسلنا — ونعتذر عن تأخر الرد في العطلة"
         ],
         "font": "thmanyah",
-        "textSize": 16,
-        "height": 40,
-        "bottom": 20,
-        "left": 44,
-        "right": 44,
+        "textSize": 14,
+        "height": 34,
+        "bottom": 16,
+        "left": 0,
+        "right": 0,
         "speed": 70,
         "hold": 6
       },

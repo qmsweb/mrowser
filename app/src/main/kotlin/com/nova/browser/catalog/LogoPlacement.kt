@@ -39,8 +39,39 @@ object LogoPlacement {
 
     private fun px(dp: Int, density: Float): Int = (dp.coerceAtLeast(0) * density).toInt()
 
+    /** A placed logo: top-left corner in the parent's pixels. */
+    data class Spot(val x: Int, val y: Int)
+
     /** Where the picture sits inside the player view under media3's "fit" resize mode. */
     data class Frame(val left: Float, val top: Float, val right: Float, val bottom: Float)
+
+    /**
+     * The logo's top-left corner inside [frame] for [anchor]. Right/bottom anchors are measured
+     * from the picture's own edges, so a pillarboxed channel keeps its bug inside the picture.
+     */
+    fun spot(
+        anchor: LogoAnchor,
+        frame: Frame,
+        sizePx: Int,
+        leftPx: Int = 0,
+        topPx: Int = 0,
+        rightPx: Int = 0,
+        bottomPx: Int = 0
+    ): Spot {
+        val x = when (anchor) {
+            LogoAnchor.TOP_RIGHT, LogoAnchor.BOTTOM_RIGHT ->
+                (frame.right - sizePx - rightPx).coerceAtLeast(frame.left)
+            LogoAnchor.TOP_LEFT, LogoAnchor.BOTTOM_LEFT ->
+                (frame.left + leftPx).coerceAtMost(frame.right - sizePx)
+        }
+        val y = when (anchor) {
+            LogoAnchor.TOP_RIGHT, LogoAnchor.TOP_LEFT ->
+                (frame.top + topPx).coerceAtMost(frame.bottom - sizePx)
+            LogoAnchor.BOTTOM_RIGHT, LogoAnchor.BOTTOM_LEFT ->
+                (frame.bottom - sizePx - bottomPx).coerceAtLeast(frame.top)
+        }
+        return Spot(x.toInt(), y.toInt())
+    }
 
     /**
      * The video's rect on screen. A 4:3 episode on a 16:9 panel is pillarboxed (bars left and

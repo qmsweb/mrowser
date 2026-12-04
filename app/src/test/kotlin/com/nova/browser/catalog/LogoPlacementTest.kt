@@ -1,6 +1,7 @@
 package com.nova.browser.catalog
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LogoPlacementTest {
@@ -74,5 +75,28 @@ class LogoPlacementTest {
         assertEquals(0f, f.left, 0.01f)
         assertEquals(1280f, f.right, 0.01f)
         assertEquals(720f, f.bottom, 0.01f)
+    }
+
+    @Test fun `a bottom-right logo lands inside a pillarboxed picture, on the right`() {
+        // Spacetoon's case: 4:3 episode, 1920x1080 view, 110px logo, 28px margin.
+        val f = LogoPlacement.videoFrame(1920f, 1080f, 640, 480)
+        val spot = LogoPlacement.spot(
+            anchor = LogoAnchor.BOTTOM_RIGHT,
+            frame = f,
+            sizePx = 110,
+            rightPx = 28,
+            bottomPx = 28
+        )
+        assertEquals(1680 - 110 - 28, spot.x)
+        assertEquals(1080 - 110 - 28, spot.y)
+        // and that is on the right-hand side of the screen, not the left
+        assertTrue(spot.x > 1920 / 2)
+    }
+
+    @Test fun `a top-left logo lands inside the picture's left edge`() {
+        val f = LogoPlacement.videoFrame(1920f, 1080f, 640, 480)
+        val spot = LogoPlacement.spot(LogoAnchor.TOP_LEFT, f, 110, leftPx = 28, topPx = 28)
+        assertEquals(240 + 28, spot.x)
+        assertEquals(28, spot.y)
     }
 }

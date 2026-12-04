@@ -20,8 +20,8 @@ android {
         applicationId = "com.nova.browser"
         minSdk = 23
         targetSdk = 34
-        versionCode = 30
-        versionName = "2.3.5"
+        versionCode = 31
+        versionName = "2.3.6"
     }
 
     signingConfigs {

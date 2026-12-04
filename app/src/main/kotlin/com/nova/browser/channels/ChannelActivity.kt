@@ -249,43 +249,44 @@ class ChannelActivity : Activity() {
      */
     private fun layoutLogo() {
         val config = logoConfig ?: return
+        // Before the first layout the player view has no width, and the frame would be an empty
+        // rect at the origin — which once pinned the logo to the left edge and looked like a
+        // right/left mix-up. Wait for a measured view instead of guessing.
+        if (playerView.width <= 0 || playerView.height <= 0) {
+            if (isFinishing || isDestroyed) return
+            logo.post { layoutLogo() }
+            return
+        }
         val placed = savedLogoRight?.let { config.copy(right = it) } ?: config
         val resolved = LogoPlacement.resolve(placed, resources.displayMetrics.density)
-        val frame = videoFrame()
-        val size = resolved.widthPx
-        val x = when (resolved.anchor) {
-            LogoAnchor.TOP_RIGHT, LogoAnchor.BOTTOM_RIGHT ->
-                (frame.right - size - resolved.rightPx).coerceAtLeast(frame.left)
-            LogoAnchor.TOP_LEFT, LogoAnchor.BOTTOM_LEFT ->
-                (frame.left + resolved.leftPx).coerceAtMost(frame.right - size)
-        }
-        val y = when (resolved.anchor) {
-            LogoAnchor.TOP_RIGHT, LogoAnchor.TOP_LEFT ->
-                (frame.top + resolved.topPx).coerceAtMost(frame.bottom - size)
-            LogoAnchor.BOTTOM_RIGHT, LogoAnchor.BOTTOM_LEFT ->
-                (frame.bottom - size - resolved.bottomPx).coerceAtLeast(frame.top)
-        }
+        val spot = LogoPlacement.spot(
+            anchor = resolved.anchor,
+            frame = videoFrame(),
+            sizePx = resolved.widthPx,
+            leftPx = resolved.leftPx,
+            topPx = resolved.topPx,
+            rightPx = resolved.rightPx,
+            bottomPx = resolved.bottomPx
+        )
         val params = logo.layoutParams as FrameLayout.LayoutParams
         params.gravity = Gravity.TOP or Gravity.LEFT
-        params.width = size
-        params.height = size
-        params.setMargins(x.toInt(), y.toInt(), 0, 0)
+        params.width = resolved.widthPx
+        params.height = resolved.widthPx
+        params.setMargins(spot.x, spot.y, 0, 0)
         logo.layoutParams = params
+        logo.requestLayout()
     }
 
     /** Where the picture actually sits in the player view, for the "fit" resize mode. */
-    private fun videoFrame(): android.graphics.RectF {
-        val vw = playerView.width.toFloat()
-        val vh = playerView.height.toFloat()
+    private fun videoFrame(): LogoPlacement.Frame {
         val size = videoSize
-        val frame = LogoPlacement.videoFrame(
-            vw,
-            vh,
+        return LogoPlacement.videoFrame(
+            playerView.width.toFloat(),
+            playerView.height.toFloat(),
             size?.width ?: 0,
             size?.height ?: 0,
             size?.pixelWidthHeightRatio ?: 1f
         )
-        return android.graphics.RectF(frame.left, frame.top, frame.right, frame.bottom)
     }
 
     private fun buildPlayer(): ExoPlayer {
@@ -314,6 +315,12 @@ class ChannelActivity : Activity() {
             // those edges: a new episode at a different ratio moves the bars, not the brand.
             override fun onVideoSizeChanged(size: VideoSize) {
                 videoSize = size
+                layoutLogo()
+            }
+
+            // Belt and braces: by the first frame the view is measured and the picture's rect is
+            // final, so this is the call that cannot run too early.
+            override fun onRenderedFirstFrame() {
                 layoutLogo()
             }
         })

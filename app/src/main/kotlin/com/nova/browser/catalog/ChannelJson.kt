@@ -39,7 +39,13 @@ data class ChannelLogo(
     val top: Int? = null,
     val bottom: Int? = null,
     /** Logo width in dp; the height follows the image's own ratio. */
-    val size: Int? = null
+    val size: Int? = null,
+    /**
+     * false = the logo sits inside the picture (so a pillarboxed broadcast keeps it in the
+     * picture); true = it is pinned to the screen's own edges, unaffected by the channel's fill
+     * mode — which is what keeps it still when `fill` changes.
+     */
+    val onScreen: Boolean = false
 )
 
 enum class LogoAnchor { TOP_RIGHT, TOP_LEFT, BOTTOM_RIGHT, BOTTOM_LEFT }
@@ -100,7 +106,9 @@ object ChannelJson {
                     left = dpOf(value, "left"),
                     top = dpOf(value, "top"),
                     bottom = dpOf(value, "bottom"),
-                    size = dpOf(value, "size")
+                    size = dpOf(value, "size"),
+                    onScreen = value.optBoolean("onScreen", false) ||
+                        value.optBoolean("on_screen", false)
                 )
             }
         }
@@ -153,6 +161,7 @@ object ChannelJson {
         logo.left?.let { parts += "\"left\":" + it }
         logo.top?.let { parts += "\"top\":" + it }
         logo.bottom?.let { parts += "\"bottom\":" + it }
+        if (logo.onScreen) parts += "\"onScreen\":true"
         logo.size?.let { parts += "\"size\":" + it }
         return "{" + parts.joinToString(",") + "}"
     }

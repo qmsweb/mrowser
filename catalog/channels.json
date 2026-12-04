@@ -1,5 +1,5 @@
 {
-  "version": 12,
+  "version": 13,
   "note": "Order, names, logos and each channel's optional news ticker. Each channel's programmes live in their own file under catalog/channels/; demo.json is a template that no channel points at.",
   "channels": [
     {
@@ -33,7 +33,8 @@
         "anchor": "bottomRight",
         "right": 90,
         "bottom": 28,
-        "size": 120
+        "size": 120,
+        "onScreen": true
       },
       "schedule": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/channels/spacetoon.json",
       "ticker": {

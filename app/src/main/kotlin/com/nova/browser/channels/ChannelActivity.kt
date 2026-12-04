@@ -271,6 +271,7 @@ class ChannelActivity : Activity() {
             logo.visibility = View.GONE
             return
         }
+        attachLogo(config.onScreen)
         layoutLogo()
 
         val animated = config.animatedUrl
@@ -308,6 +309,22 @@ class ChannelActivity : Activity() {
         }
     }
 
+    /**
+     * Where the logo lives. Inside the picture (the default) its margins are measured from the
+     * broadcast's own rectangle, so a pillarboxed channel keeps its bug in the picture. Pinned to
+     * the screen, the margins are measured from the TV's edges and the fill mode cannot move it.
+     */
+    private fun attachLogo(onScreen: Boolean) {
+        val target: android.view.ViewGroup = if (onScreen) {
+            findViewById<android.view.ViewGroup>(R.id.channelRoot) ?: return
+        } else {
+            contentFrame ?: findViewById<android.view.ViewGroup>(R.id.channelRoot) ?: return
+        }
+        if (logo.parent === target) return
+        (logo.parent as? android.view.ViewGroup)?.removeView(logo)
+        target.addView(logo, FrameLayout.LayoutParams(0, 0))
+    }
+
     /** The distance showing on screen: what the viewer saved, else what the channel file says. */
     private fun currentLogoRight(): Int =
         savedLogoRight ?: logoConfig?.right ?: LogoPlacement.DEFAULT_MARGIN_DP
@@ -339,9 +356,10 @@ class ChannelActivity : Activity() {
         }
         params.width = resolved.widthPx
         params.height = resolved.widthPx
-        if (contentFrame != null) {
-            // Inside the picture box the gravity already anchors to the right edge, so the file's
-            // margins are measured from the picture's own edge — the black bar is not involved.
+        if (logo.parent is FrameLayout) {
+            // The parent is either the picture box or the root, and in both the gravity anchors to
+            // that parent's own right edge — so the same margins mean "from the picture" or
+            // "from the screen" without any arithmetic here.
             params.setMargins(resolved.leftPx, resolved.topPx, resolved.rightPx, resolved.bottomPx)
         } else {
             // No content frame (an older media3): fall back to arithmetic on the measured view.

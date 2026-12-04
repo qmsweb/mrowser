@@ -41,4 +41,20 @@ class VideoFillTest {
         val parsed = ChannelJson.parse("""{"channels":[{"id":"b","name":"B","schedule":"https://x/s.json"}]}""")
         assertNull(parsed!!.channels.single().fill)
     }
+
+    @Test fun `a logo pinned to the screen survives the lineup cache`() {
+        val json = """
+            {"channels":[{"id":"a","name":"A","schedule":"https://x/s.json",
+            "logo":{"url":"https://x/l.png","anchor":"bottomRight","right":90,"onScreen":true}}]}
+        """.trimIndent()
+        val parsed = ChannelJson.parse(json)!!
+        assertEquals(true, parsed.channels.single().logo?.onScreen)
+        val cached = ChannelJson.parse(ChannelJson.toJson(parsed))!!
+        assertEquals(true, cached.channels.single().logo?.onScreen)
+    }
+
+    @Test fun `a logo defaults to sitting inside the picture`() {
+        val parsed = ChannelJson.parse("""{"channels":[{"id":"c","name":"C","schedule":"https://x/s.json","logo":"https://x/l.png"}]}""")
+        assertEquals(false, parsed!!.channels.single().logo?.onScreen)
+    }
 }

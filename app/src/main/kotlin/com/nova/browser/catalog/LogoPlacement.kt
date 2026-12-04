@@ -38,4 +38,35 @@ object LogoPlacement {
     }
 
     private fun px(dp: Int, density: Float): Int = (dp.coerceAtLeast(0) * density).toInt()
+
+    /** Where the picture sits inside the player view under media3's "fit" resize mode. */
+    data class Frame(val left: Float, val top: Float, val right: Float, val bottom: Float)
+
+    /**
+     * The video's rect on screen. A 4:3 episode on a 16:9 panel is pillarboxed (bars left and
+     * right), a 2.39:1 film on the same panel is letterboxed (bars top and bottom); the logo is
+     * pinned to this rect so it sits inside the picture, never in the black beside it.
+     */
+    fun videoFrame(
+        viewWidth: Float,
+        viewHeight: Float,
+        videoWidth: Int,
+        videoHeight: Int,
+        pixelRatio: Float = 1f
+    ): Frame {
+        if (viewWidth <= 0f || viewHeight <= 0f || videoWidth <= 0 || videoHeight <= 0) {
+            return Frame(0f, 0f, viewWidth, viewHeight)
+        }
+        val aspect = (videoWidth * pixelRatio) / videoHeight
+        if (aspect <= 0f) return Frame(0f, 0f, viewWidth, viewHeight)
+        return if (viewWidth / viewHeight > aspect) {
+            val w = viewHeight * aspect
+            val left = (viewWidth - w) / 2f
+            Frame(left, 0f, left + w, viewHeight)
+        } else {
+            val h = viewWidth / aspect
+            val top = (viewHeight - h) / 2f
+            Frame(0f, top, viewWidth, top + h)
+        }
+    }
 }

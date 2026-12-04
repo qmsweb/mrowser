@@ -18,6 +18,7 @@ import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
@@ -74,6 +75,10 @@ class ChannelActivity : Activity() {
     private var logoRightBeforeEdit: Int? = null
     private var editingLogo: Boolean = false
 
+    /** The channel file's logo placement, and the picture's own size once the decoder reports it. */
+    private var logoConfig: com.nova.browser.catalog.ChannelLogo? = null
+    private var videoSize: VideoSize? = null
+
     /** The channel's current programmes, replaced whenever its own file changes. */
     private var slots: List<ChannelSlot> = emptyList()
 
@@ -115,6 +120,8 @@ class ChannelActivity : Activity() {
         logoHint = findViewById(R.id.channelLogoHint)
         retryButton = findViewById(R.id.channelRetryButton)
         retryButton.setOnClickListener { channel?.let(::startChannel) }
+        // Rotation, a resolution switch or a first layout: the picture rect changed with it.
+        playerView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> layoutLogo() }
 
         val channelId = intent.getStringExtra(EXTRA_CHANNEL_ID)
         if (channelId.isNullOrBlank()) {
@@ -182,28 +189,19 @@ class ChannelActivity : Activity() {
      * The logo's placement comes from the channel file (anchor + margins + width, all in dp); its
      * content is the animated GIF when the channel has one, else the still image. A GIF that fails
      * to decode falls back to the still, so a broken file costs the animation and not the brand.
+     *
+     * The offsets are measured from the picture, not from the screen: a 4:3 episode on a 16:9
+     * panel is pillarboxed, and a logo pinned to the screen would sit in the black bar beside the
+     * frame instead of inside the broadcast. [layoutLogo] recomputes the frame whenever the video
+     * size or the view changes.
      */
     private fun applyLogo(config: com.nova.browser.catalog.ChannelLogo?) {
+        logoConfig = config
         if (config == null) {
             logo.visibility = View.GONE
             return
         }
-        // A distance the viewer set on the device wins over the file: the lineup is the default,
-        // the remote is the last word, and an edit on GitHub cannot move a logo back under their
-        // thumb every five minutes.
-        val placed = savedLogoRight?.let { config.copy(right = it) } ?: config
-        val resolved = LogoPlacement.resolve(placed, resources.displayMetrics.density)
-        val params = logo.layoutParams as FrameLayout.LayoutParams
-        params.gravity = when (resolved.anchor) {
-            LogoAnchor.TOP_RIGHT -> Gravity.TOP or Gravity.RIGHT
-            LogoAnchor.TOP_LEFT -> Gravity.TOP or Gravity.LEFT
-            LogoAnchor.BOTTOM_RIGHT -> Gravity.BOTTOM or Gravity.RIGHT
-            LogoAnchor.BOTTOM_LEFT -> Gravity.BOTTOM or Gravity.LEFT
-        }
-        params.width = resolved.widthPx
-        params.height = resolved.widthPx
-        params.setMargins(resolved.leftPx, resolved.topPx, resolved.rightPx, resolved.bottomPx)
-        logo.layoutParams = params
+        layoutLogo()
 
         val animated = config.animatedUrl
         val source = animated ?: config.url
@@ -240,6 +238,56 @@ class ChannelActivity : Activity() {
         }
     }
 
+    /** The distance showing on screen: what the viewer saved, else what the channel file says. */
+    private fun currentLogoRight(): Int =
+        savedLogoRight ?: logoConfig?.right ?: LogoPlacement.DEFAULT_MARGIN_DP
+
+    /**
+     * Pins the logo inside the picture. The video may not fill the panel — a 4:3 episode on a 16:9
+     * screen leaves a black bar on each side — so the margins are applied to the video's own rect,
+     * computed the way media3's "fit" resize mode lays it out.
+     */
+    private fun layoutLogo() {
+        val config = logoConfig ?: return
+        val placed = savedLogoRight?.let { config.copy(right = it) } ?: config
+        val resolved = LogoPlacement.resolve(placed, resources.displayMetrics.density)
+        val frame = videoFrame()
+        val size = resolved.widthPx
+        val x = when (resolved.anchor) {
+            LogoAnchor.TOP_RIGHT, LogoAnchor.BOTTOM_RIGHT ->
+                (frame.right - size - resolved.rightPx).coerceAtLeast(frame.left)
+            LogoAnchor.TOP_LEFT, LogoAnchor.BOTTOM_LEFT ->
+                (frame.left + resolved.leftPx).coerceAtMost(frame.right - size)
+        }
+        val y = when (resolved.anchor) {
+            LogoAnchor.TOP_RIGHT, LogoAnchor.TOP_LEFT ->
+                (frame.top + resolved.topPx).coerceAtMost(frame.bottom - size)
+            LogoAnchor.BOTTOM_RIGHT, LogoAnchor.BOTTOM_LEFT ->
+                (frame.bottom - size - resolved.bottomPx).coerceAtLeast(frame.top)
+        }
+        val params = logo.layoutParams as FrameLayout.LayoutParams
+        params.gravity = Gravity.TOP or Gravity.LEFT
+        params.width = size
+        params.height = size
+        params.setMargins(x.toInt(), y.toInt(), 0, 0)
+        logo.layoutParams = params
+    }
+
+    /** Where the picture actually sits in the player view, for the "fit" resize mode. */
+    private fun videoFrame(): android.graphics.RectF {
+        val vw = playerView.width.toFloat()
+        val vh = playerView.height.toFloat()
+        val size = videoSize
+        val frame = LogoPlacement.videoFrame(
+            vw,
+            vh,
+            size?.width ?: 0,
+            size?.height ?: 0,
+            size?.pixelWidthHeightRatio ?: 1f
+        )
+        return android.graphics.RectF(frame.left, frame.top, frame.right, frame.bottom)
+    }
+
     private fun buildPlayer(): ExoPlayer {
         val http = DefaultHttpDataSource.Factory()
             .setUserAgent(DesktopUserAgent.CLEAN_CHROME)
@@ -260,6 +308,13 @@ class ChannelActivity : Activity() {
             // on air, so the same programme restarts at the position the clock gives it.
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_ENDED) syncSchedule(force = true)
+            }
+
+            // The picture's aspect ratio decides where its edges are, and the logo is pinned to
+            // those edges: a new episode at a different ratio moves the bars, not the brand.
+            override fun onVideoSizeChanged(size: VideoSize) {
+                videoSize = size
+                layoutLogo()
             }
         })
         return exo
@@ -384,10 +439,6 @@ class ChannelActivity : Activity() {
 
     private fun logoKey(id: String) = "right_$id"
 
-    /** The distance showing on screen: what the viewer saved, else what the channel file says. */
-    private fun currentLogoRight(): Int =
-        savedLogoRight ?: channel?.logo?.right ?: LogoPlacement.DEFAULT_MARGIN_DP
-
     private fun openLogoEditor() {
         if (channel?.logo == null) return
         editingLogo = true
@@ -398,7 +449,7 @@ class ChannelActivity : Activity() {
     private fun nudgeLogo(deltaDp: Int) {
         val next = (currentLogoRight() + deltaDp).coerceIn(MIN_LOGO_DP, MAX_LOGO_DP)
         savedLogoRight = next
-        applyLogo(channel?.logo)
+        layoutLogo()
         showLogoHint()
     }
 
@@ -414,7 +465,7 @@ class ChannelActivity : Activity() {
             logoPrefs().edit().putInt(logoKey(channelId), savedLogoRight!!).apply()
         } else {
             savedLogoRight = logoRightBeforeEdit
-            applyLogo(channel?.logo)
+            layoutLogo()
         }
     }
 
@@ -454,7 +505,7 @@ class ChannelActivity : Activity() {
         private const val SCHEDULE_CHECK_MS = 5 * 60 * 1000L
 
         /** The logo ruler: MENU opens it, LEFT/RIGHT step by [LOGO_STEP_DP], OK keeps it. */
-        private const val LOGO_PREFS = "channel_logo"
+        private const val LOGO_PREFS = "channel_logo_v2"
         private const val LOGO_STEP_DP = 20
         private const val MIN_LOGO_DP = 0
         private const val MAX_LOGO_DP = 1200

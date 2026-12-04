@@ -44,4 +44,35 @@ class LogoPlacementTest {
         val r = LogoPlacement.resolve(logo.copy(size = 110), density = 3f)
         assertEquals(330, r.widthPx)
     }
+
+    @Test fun `a 4-3 picture on a 16-9 panel is pillarboxed`() {
+        // 1920x1080 view, 640x480 video: the picture is 1440 wide and centred, 240 black each side.
+        val f = LogoPlacement.videoFrame(1920f, 1080f, 640, 480)
+        assertEquals(240f, f.left, 0.01f)
+        assertEquals(1680f, f.right, 0.01f)
+        assertEquals(0f, f.top, 0.01f)
+        assertEquals(1080f, f.bottom, 0.01f)
+    }
+
+    @Test fun `a widescreen film on a 16-9 panel is letterboxed`() {
+        // 2.39:1 on 1920x1080: 803 high, ~138 black top and bottom.
+        val f = LogoPlacement.videoFrame(1920f, 1080f, 2048, 858)
+        assertEquals(0f, f.left, 0.01f)
+        assertEquals(1920f, f.right, 0.01f)
+        assertEquals((1080f - 1920f / (2048f / 858f)) / 2f, f.top, 0.5f)
+    }
+
+    @Test fun `a matching picture fills the view`() {
+        val f = LogoPlacement.videoFrame(1920f, 1080f, 1920, 1080)
+        assertEquals(0f, f.left, 0.01f)
+        assertEquals(1920f, f.right, 0.01f)
+        assertEquals(1080f, f.bottom, 0.01f)
+    }
+
+    @Test fun `an unmeasured picture falls back to the whole view`() {
+        val f = LogoPlacement.videoFrame(1280f, 720f, 0, 0)
+        assertEquals(0f, f.left, 0.01f)
+        assertEquals(1280f, f.right, 0.01f)
+        assertEquals(720f, f.bottom, 0.01f)
+    }
 }

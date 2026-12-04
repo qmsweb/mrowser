@@ -1,5 +1,5 @@
 {
-  "version": 4,
+  "version": 5,
   "note": "Order, names and logos only. Each channel's programmes live in their own file under catalog/channels/; demo.json is a template that no channel points at.",
   "channels": [
     {
@@ -21,7 +21,7 @@
         "url": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/logos/spacetoon.png",
         "animated": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/logos/spacetoon.gif",
         "anchor": "bottomRight",
-        "right": 400,
+        "right": 28,
         "bottom": 28,
         "size": 110
       },

@@ -79,6 +79,9 @@ class ChannelActivity : Activity() {
     private var logoConfig: com.nova.browser.catalog.ChannelLogo? = null
     private var videoSize: VideoSize? = null
 
+    /** The player's own picture box (`exo_content_frame`): sized to the video, not to the screen. */
+    private var contentFrame: android.view.ViewGroup? = null
+
     /** The channel's current programmes, replaced whenever its own file changes. */
     private var slots: List<ChannelSlot> = emptyList()
 
@@ -122,6 +125,15 @@ class ChannelActivity : Activity() {
         retryButton.setOnClickListener { channel?.let(::startChannel) }
         // Rotation, a resolution switch or a first layout: the picture rect changed with it.
         playerView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> layoutLogo() }
+
+        // The logo lives inside media3's own content frame, which is the picture's rectangle in
+        // "fit" mode. Its gravity then means "bottom-right of the picture", not of the screen, and
+        // no arithmetic of ours can put it in the black bar or on the wrong side.
+        contentFrame = playerView.findViewById(androidx.media3.ui.R.id.exo_content_frame)
+        contentFrame?.let { frame ->
+            (logo.parent as? android.view.ViewGroup)?.removeView(logo)
+            frame.addView(logo, FrameLayout.LayoutParams(0, 0))
+        }
 
         val channelId = intent.getStringExtra(EXTRA_CHANNEL_ID)
         if (channelId.isNullOrBlank()) {
@@ -259,20 +271,34 @@ class ChannelActivity : Activity() {
         }
         val placed = savedLogoRight?.let { config.copy(right = it) } ?: config
         val resolved = LogoPlacement.resolve(placed, resources.displayMetrics.density)
-        val spot = LogoPlacement.spot(
-            anchor = resolved.anchor,
-            frame = videoFrame(),
-            sizePx = resolved.widthPx,
-            leftPx = resolved.leftPx,
-            topPx = resolved.topPx,
-            rightPx = resolved.rightPx,
-            bottomPx = resolved.bottomPx
-        )
-        val params = logo.layoutParams as FrameLayout.LayoutParams
-        params.gravity = Gravity.TOP or Gravity.LEFT
+        val params = logo.layoutParams as? FrameLayout.LayoutParams
+            ?: FrameLayout.LayoutParams(0, 0)
+        params.gravity = when (resolved.anchor) {
+            LogoAnchor.TOP_RIGHT -> Gravity.TOP or Gravity.RIGHT
+            LogoAnchor.TOP_LEFT -> Gravity.TOP or Gravity.LEFT
+            LogoAnchor.BOTTOM_RIGHT -> Gravity.BOTTOM or Gravity.RIGHT
+            LogoAnchor.BOTTOM_LEFT -> Gravity.BOTTOM or Gravity.LEFT
+        }
         params.width = resolved.widthPx
         params.height = resolved.widthPx
-        params.setMargins(spot.x, spot.y, 0, 0)
+        if (contentFrame != null) {
+            // Inside the picture box the gravity already anchors to the right edge, so the file's
+            // margins are measured from the picture's own edge — the black bar is not involved.
+            params.setMargins(resolved.leftPx, resolved.topPx, resolved.rightPx, resolved.bottomPx)
+        } else {
+            // No content frame (an older media3): fall back to arithmetic on the measured view.
+            val spot = LogoPlacement.spot(
+                anchor = resolved.anchor,
+                frame = videoFrame(),
+                sizePx = resolved.widthPx,
+                leftPx = resolved.leftPx,
+                topPx = resolved.topPx,
+                rightPx = resolved.rightPx,
+                bottomPx = resolved.bottomPx
+            )
+            params.gravity = Gravity.TOP or Gravity.LEFT
+            params.setMargins(spot.x, spot.y, 0, 0)
+        }
         logo.layoutParams = params
         logo.requestLayout()
     }
@@ -461,7 +487,11 @@ class ChannelActivity : Activity() {
     }
 
     private fun showLogoHint() {
-        logoHint.text = getString(R.string.channel_logo_hint, currentLogoRight())
+        val version = runCatching {
+            packageManager.getPackageInfo(packageName, 0).versionName
+        }.getOrNull().orEmpty()
+        logoHint.text = getString(R.string.channel_logo_hint, currentLogoRight()) +
+            if (version.isEmpty()) "" else "  ·  $version"
         logoHint.visibility = View.VISIBLE
     }
 

@@ -54,7 +54,7 @@
         "animated": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/logos/spacetoon.gif",
         "anchor": "topRight",
         "right": 28,
-        "top": 28,
+        "top": 300,
         "size": 110
       },
       "schedule": [

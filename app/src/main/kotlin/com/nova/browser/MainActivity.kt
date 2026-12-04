@@ -562,7 +562,12 @@ class MainActivity : Activity() {
                 hidePageControls(); refreshDownloadChip(); refreshRail(); layout.invalidate()
             },
             onExit = { hidePageControls(); refreshDownloadChip(); refreshRail(); layout.invalidate() },
-            onTitle = { url, title -> recordHistory(url, title) },
+            onTitle = { url, title ->
+                recordHistory(url, title)
+                // The page's own name travels with the stream it hands off, so "continue
+                // watching" can show a name rather than the page's address.
+                sniffer.onPageTitle(url, title)
+            },
             onPopupBlocked = { Toast.makeText(this, R.string.popup_blocked, Toast.LENGTH_SHORT).show() },
             isBlockedPopup = { url -> adBlocker.isBlockedPopup(url) },
             launchExternal = { url -> externalLinks.launch(url) },

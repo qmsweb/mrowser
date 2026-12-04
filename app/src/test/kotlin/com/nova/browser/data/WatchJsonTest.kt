@@ -36,4 +36,14 @@ class WatchJsonTest {
         val json = """[{"url":"","title":"x","requestJson":"{}","positionMs":1,"durationMs":2,"updatedAt":3}]"""
         assertEquals(emptyList<WatchEntry>(), WatchJson.fromJson(json))
     }
+
+    @Test fun `a page name survives the round trip`() {
+        val withName = listOf(entry().copy(pageName = "شاهدون — أفلام"))
+        assertEquals(withName, WatchJson.fromJson(WatchJson.toJson(withName)))
+    }
+
+    @Test fun `an entry written before page names reads as nameless`() {
+        val json = """[{"url":"https://cdn.example/live.m3u8","title":"https://site.net/watch/1","requestJson":"{}","positionMs":1,"durationMs":2,"updatedAt":3}]"""
+        assertEquals("", WatchJson.fromJson(json).single().pageName)
+    }
 }

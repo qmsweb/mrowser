@@ -14,7 +14,10 @@ data class PlaybackRequest(
     val url: String,
     val headers: Map<String, String>,
     val subtitles: List<SubtitleTrack>,
-    val title: String
+    /** The page the stream was found on, as an address — its identity, not its name. */
+    val title: String,
+    /** The name that page reported for itself; blank when it never reported one. */
+    val pageName: String = ""
 ) {
     fun toJson(): String {
         val h = JSONObject()
@@ -29,6 +32,7 @@ data class PlaybackRequest(
         }
         return JSONObject()
             .put("url", url).put("headers", h).put("subtitles", subs).put("title", title)
+            .put("pageName", pageName)
             .toString()
     }
 
@@ -42,7 +46,14 @@ data class PlaybackRequest(
                 val s = arr.getJSONObject(it)
                 SubtitleTrack(s.getString("url"), s.getString("mimeType"), s.getString("language"), s.getString("label"))
             }
-            return PlaybackRequest(o.getString("url"), headers, subs, o.getString("title"))
+            return PlaybackRequest(
+                o.getString("url"),
+                headers,
+                subs,
+                o.getString("title"),
+                // A request serialized before page names existed simply has none.
+                o.optString("pageName", "")
+            )
         }
     }
 }

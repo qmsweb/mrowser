@@ -7,7 +7,9 @@ import android.os.Looper
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import com.nova.browser.R
+import com.nova.browser.download.ApkInstaller
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -23,6 +25,9 @@ object UpdateDialog {
 
     private const val NOTES_LIMIT = 2000
     private const val POLL_MS = 1000L
+
+    /** Long enough for "opening the installer" to be read, short enough not to feel stuck. */
+    private const val INSTALL_DELAY_MS = 700L
 
     fun show(
         activity: Activity,
@@ -128,12 +133,23 @@ object UpdateDialog {
                                             UpdateVerifier.verify(activity, id, release.apkSha256)
                                         handler.post {
                                             if (dismissed) return@post
-                                            body.text = when (verdict) {
-                                                UpdateVerifier.Verdict.Ok -> activity.getString(
-                                                    R.string.update_verified,
-                                                    ApkDownloader.fileName(release)
-                                                )
-                                                else -> activity.getString(R.string.update_verify_failed)
+                                            if (verdict == UpdateVerifier.Verdict.Ok) {
+                                                // A verified update installs itself: the system
+                                                // installer opens over the app, so nobody has to
+                                                // find the file on the Downloads page first. The
+                                                // installer still asks the user to confirm.
+                                                body.text = activity.getString(R.string.update_installing)
+                                                handler.postDelayed({
+                                                    if (dismissed) return@postDelayed
+                                                    dialog.dismiss()
+                                                    ApkInstaller.install(activity, id) { message ->
+                                                        Toast.makeText(
+                                                            activity, message, Toast.LENGTH_LONG
+                                                        ).show()
+                                                    }
+                                                }, INSTALL_DELAY_MS)
+                                            } else {
+                                                body.text = activity.getString(R.string.update_verify_failed)
                                             }
                                         }
                                     }

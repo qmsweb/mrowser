@@ -619,7 +619,8 @@ class PlayerActivity : Activity() {
                     requestJson = loaded.toJson(),
                     positionMs = p.currentPosition,
                     durationMs = p.duration,
-                    updatedAt = System.currentTimeMillis()
+                    updatedAt = System.currentTimeMillis(),
+                    pageName = loaded.pageName
                 )
             )
         } else {

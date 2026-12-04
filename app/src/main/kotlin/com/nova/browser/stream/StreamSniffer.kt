@@ -24,6 +24,9 @@ class StreamSniffer(
 
     @Volatile private var pageUrl: String = ""
 
+    // The page's own title (WebChromeClient.onReceivedTitle), blank until the page reports one.
+    @Volatile private var pageTitle: String = ""
+
     // onRequest runs on WebView worker threads, so announcing is gated per stream key rather than
     // per page: one HLS session requests a master playlist and then each variant's media playlist,
     // and only the first of those should open the player. (newSetFromMap rather than
@@ -51,6 +54,7 @@ class StreamSniffer(
 
     fun onPageStarted(url: String) {
         pageUrl = url
+        pageTitle = ""
         candidates.clear()
         announced.clear()
         lastAnnounceAt.set(0L)
@@ -59,6 +63,16 @@ class StreamSniffer(
         val held = mainFrameFile
         mainFrameFile = null
         if (held != null && MainFrameUrl.same(held.url, url)) collect(held)
+    }
+
+    /**
+     * The title the page reported for itself. Kept for the stream handed off from it, so the
+     * "continue watching" row can show a page name instead of the page's address. Ignored when
+     * it belongs to a page that is no longer current (a late report from the previous page).
+     */
+    fun onPageTitle(url: String, title: String?) {
+        if (url.isEmpty() || !MainFrameUrl.same(url, pageUrl)) return
+        pageTitle = title?.trim().orEmpty()
     }
 
     /**
@@ -195,7 +209,7 @@ class StreamSniffer(
         val headers = PlaybackHeaders.build(candidate.url, pageUrl, userAgent(), candidate.headers)
             .let { if (!cookie.isNullOrEmpty()) it + ("Cookie" to cookie) else it }
         val subtitles = SubtitlePlan.build(StreamCandidateSelector.selectSubtitles(candidates))
-        return PlaybackRequest(candidate.url, headers, subtitles, pageUrl)
+        return PlaybackRequest(candidate.url, headers, subtitles, pageUrl, pageTitle)
     }
 
     private fun tier(kind: MediaUrlClassifier.MediaKind): Int = when (kind) {

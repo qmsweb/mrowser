@@ -12,6 +12,7 @@ import android.widget.TextView
 import com.nova.browser.R
 import com.nova.browser.data.WatchEntry
 import com.nova.browser.data.WatchRepository
+import com.nova.browser.web.PageName
 import com.nova.browser.web.UrlHost
 
 /**
@@ -93,8 +94,9 @@ class WatchView @JvmOverloads constructor(
         val progress = v.findViewById<ProgressBar>(R.id.watchRowProgress)
         val remove = v.findViewById<TextView>(R.id.watchRowRemove)
 
-        title.text = entry.title.ifBlank { entry.url }
-        val host = UrlHost.of(entry.url) ?: entry.url
+        title.text = PageName.display(entry.pageName, entry.title)
+        // The page the stream came from, not the CDN that serves it.
+        val host = UrlHost.of(entry.title) ?: UrlHost.of(entry.url) ?: entry.url
         meta.text = "$host · ${WatchFormat.remaining(entry.durationMs, entry.positionMs)}"
         time.text = RelativeTime.format(nowMs - entry.updatedAt)
         progress.progress = WatchFormat.progressPermille(entry.durationMs, entry.positionMs)

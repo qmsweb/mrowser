@@ -18,6 +18,7 @@ object WatchJson {
                     .put("positionMs", it.positionMs)
                     .put("durationMs", it.durationMs)
                     .put("updatedAt", it.updatedAt)
+                    .put("pageName", it.pageName)
             )
         }
         return arr.toString()
@@ -41,7 +42,9 @@ object WatchJson {
                         requestJson = o.getString("requestJson"),
                         positionMs = o.getLong("positionMs"),
                         durationMs = o.getLong("durationMs"),
-                        updatedAt = o.getLong("updatedAt")
+                        updatedAt = o.getLong("updatedAt"),
+                        // Written by a build before page names existed, or edited by hand.
+                        pageName = o.optString("pageName", "")
                     )
                 }.getOrNull()?.takeIf { it.url.isNotBlank() }
             }

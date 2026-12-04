@@ -154,7 +154,7 @@
     <string name="download_no_app">لا يوجد تطبيق في هذا التلفاز يفتح هذا الملف.</string>
     <string name="update_failed">فشل التنزيل. حاول مرة أخرى.</string>
     <string name="update_verifying">جارٍ التحقق من الملف…</string>
-    <string name="update_verified">تم التنزيل والتحقق ✓\n\n%1$s — التوقيع والبصمة مطابقان. ثبّته من صفحة التنزيلات في NOVA.</string>
+    <string name="update_installing">تم التنزيل والتحقق ✓\n\nجارٍ فتح أداة التثبيت…</string>
     <string name="update_verify_failed">فشل التحقق من الملف: لا يطابق بصمة الإصدار المنشور أو توقيع NOVA.\n\nلا تثبّته، واحذفه من التنزيلات.</string>
     <string name="update_checking">جارٍ التحقق من التحديث…</string>
     <string name="update_none">أنت تستخدم أحدث إصدار (%1$s).</string>

@@ -14,5 +14,7 @@ data class WatchEntry(
     val requestJson: String,
     val positionMs: Long,
     val durationMs: Long,
-    val updatedAt: Long
+    val updatedAt: Long,
+    /** The page's own title, for the row's name; blank on entries saved before it existed. */
+    val pageName: String = ""
 )

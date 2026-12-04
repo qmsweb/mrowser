@@ -24,6 +24,7 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.nova.browser.R
 import com.nova.browser.catalog.Channel
@@ -35,6 +36,7 @@ import com.nova.browser.catalog.ChannelSchedule
 import com.nova.browser.catalog.ChannelSlot
 import com.nova.browser.catalog.ChannelStore
 import com.nova.browser.catalog.ProgramCards
+import com.nova.browser.catalog.VideoFill
 import com.nova.browser.catalog.ScheduleStore
 import com.nova.browser.web.DesktopUserAgent
 import java.io.File
@@ -227,6 +229,7 @@ class ChannelActivity : Activity() {
         onAirIndex = -1
         onAirUrl = null
         applyLogo(found.logo)
+        applyFill(found.fill)
         feedUrl = found.ticker?.feed
         newsItems = found.ticker?.items.orEmpty()
         feedItems = emptyList()
@@ -445,6 +448,7 @@ class ChannelActivity : Activity() {
             if (updated != null && updated != channel) {
                 val before = channel
                 if (updated.logo != before?.logo) applyLogo(updated.logo)
+                if (updated.fill != before?.fill) applyFill(updated.fill)
                 channel = updated
                 if (updated.ticker != before?.ticker) {
                     feedUrl = updated.ticker?.feed
@@ -480,12 +484,8 @@ class ChannelActivity : Activity() {
         val mode = overlaySettings.mode ?: current.ticker?.mode ?: TickerMode.MARQUEE
         val news = tickerItemsFor(current)
         shownCards = news
-        // The viewer's colours win; the channel's file is the suggestion; the app's are the last word.
-        val look = overlaySettings.copy(
-            bgColor = overlaySettings.bgColor ?: current.ticker?.bgColor ?: OverlaySettings.DEFAULT_BG,
-            textColor = overlaySettings.textColor ?: current.ticker?.textColor ?: OverlaySettings.DEFAULT_TEXT
-        )
-        newsTicker.apply(look, mode, news)
+        // The channel's file styles the bar; the viewer's own presses win once they make one.
+        newsTicker.apply(TickerLook.resolve(overlaySettings, current.ticker), mode, news)
         if (on && news.isNotEmpty() && !isFinishing && !isDestroyed) newsTicker.start() else newsTicker.stop()
 
         val visible = overlaySettings.clockOverride ?: current.showClock
@@ -495,6 +495,20 @@ class ChannelActivity : Activity() {
             TickerFont.THMANYAH -> Thmanyah.typeface(this, Thmanyah.WEIGHT_MEDIUM)
             TickerFont.SYSTEM ->
                 android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+        }
+    }
+
+    /** The channel file's own scaling choice, e.g. `stretch` to fill the screen without bands. */
+    private fun applyFill(fill: VideoFill?) {
+        playerView.resizeMode = when (fill) {
+            VideoFill.FIT, null -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+            VideoFill.FILL -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+            VideoFill.ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+            // media3-ui 1.10 has no stretch constant: any mode outside its 0..4 switch measures
+            // the content frame at the full view size, i.e. the picture is stretched to fill.
+            VideoFill.STRETCH -> RESIZE_MODE_STRETCH
+            VideoFill.FIXED_WIDTH -> AspectRatioFrameLayout.RESIZE_MODE_FIXED_WIDTH
+            VideoFill.FIXED_HEIGHT -> AspectRatioFrameLayout.RESIZE_MODE_FIXED_HEIGHT
         }
     }
 
@@ -556,7 +570,10 @@ class ChannelActivity : Activity() {
             when {
                 editingLogo -> closeLogoEditor(save = false)
                 panel.isOpen() -> panel.close()
-                else -> panel.show(overlaySettings, channel?.name.orEmpty())
+                else -> {
+                    val current = channel
+                    panel.show(TickerLook.seed(overlaySettings, current?.ticker), current?.name.orEmpty())
+                }
             }
             return true
         }
@@ -688,6 +705,9 @@ class ChannelActivity : Activity() {
 
         /** How often the "الآن / التالي" cards are recomputed; they only redraw on a change. */
         private const val CARDS_REFRESH_MS = 60 * 1000L
+
+        /** Stretch-to-fill: see [applyFill] — media3 treats anything outside 0..4 this way. */
+        private const val RESIZE_MODE_STRETCH = 5
 
         /** The logo ruler: MENU opens it, LEFT/RIGHT step by [LOGO_STEP_DP], OK keeps it. */
         private const val LOGO_PREFS = "channel_logo_v2"

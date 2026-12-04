@@ -26,7 +26,16 @@ data class TickerSpec(
     /** The channel's suggested bar colour; the viewer's own choice wins when set. */
     val bgColor: Int? = null,
     /** The channel's suggested text colour, as above. */
-    val textColor: Int? = null
+    val textColor: Int? = null,
+    /** The channel's suggested look, all optional: an edit here restyles the bar with no update. */
+    val font: com.nova.browser.channels.TickerFont? = null,
+    val textSizeSp: Int? = null,
+    val heightDp: Int? = null,
+    val bottomDp: Int? = null,
+    val leftDp: Int? = null,
+    val rightDp: Int? = null,
+    val speedDp: Int? = null,
+    val holdSeconds: Int? = null
 )
 
 object TickerJson {
@@ -54,6 +63,13 @@ object TickerJson {
         val scheduleCards = o.optBoolean("scheduleCards", false) || o.optBoolean("schedule_cards", false)
         val bg = colorOf(o.optString("bg").ifBlank { o.optString("background") })
         val fg = colorOf(o.optString("fg").ifBlank { o.optString("text") })
+        val font = when (o.optString("font").trim().lowercase()) {
+            "thmanyah", "ثمانية" -> com.nova.browser.channels.TickerFont.THMANYAH
+            "system", "النظام" -> com.nova.browser.channels.TickerFont.SYSTEM
+            else -> null
+        }
+        fun number(key: String, min: Int, max: Int): Int? =
+            o.optInt(key, Int.MIN_VALUE).takeIf { it != Int.MIN_VALUE }?.coerceIn(min, max)
         // A ticker with nothing to say is not a ticker.
         if (items.isEmpty() && feed == null && !scheduleCards) return null
         return TickerSpec(
@@ -63,7 +79,15 @@ object TickerJson {
             feed = feed,
             scheduleCards = scheduleCards,
             bgColor = bg,
-            textColor = fg
+            textColor = fg,
+            font = font,
+            textSizeSp = number("textSize", 10, 48),
+            heightDp = number("height", 24, 240),
+            bottomDp = number("bottom", 0, 600),
+            leftDp = number("left", 0, 600),
+            rightDp = number("right", 0, 600),
+            speedDp = number("speed", 20, 400),
+            holdSeconds = number("hold", 2, 60)
         )
     }
 
@@ -84,6 +108,19 @@ object TickerJson {
         if (spec.scheduleCards) parts += "\"scheduleCards\":true"
         spec.bgColor?.let { parts += "\"bg\":\"#" + String.format("%06X", it and 0xFFFFFF) + "\"" }
         spec.textColor?.let { parts += "\"fg\":\"#" + String.format("%06X", it and 0xFFFFFF) + "\"" }
+        spec.font?.let {
+            parts += "\"font\":\"" + when (it) {
+                com.nova.browser.channels.TickerFont.THMANYAH -> "thmanyah"
+                com.nova.browser.channels.TickerFont.SYSTEM -> "system"
+            } + "\""
+        }
+        spec.textSizeSp?.let { parts += "\"textSize\":" + it }
+        spec.heightDp?.let { parts += "\"height\":" + it }
+        spec.bottomDp?.let { parts += "\"bottom\":" + it }
+        spec.leftDp?.let { parts += "\"left\":" + it }
+        spec.rightDp?.let { parts += "\"right\":" + it }
+        spec.speedDp?.let { parts += "\"speed\":" + it }
+        spec.holdSeconds?.let { parts += "\"hold\":" + it }
         return "{" + parts.joinToString(",") + "}"
     }
 

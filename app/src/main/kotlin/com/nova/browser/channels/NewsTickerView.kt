@@ -44,7 +44,7 @@ class NewsTickerView @JvmOverloads constructor(
     }
 
     private val handler = Handler(Looper.getMainLooper())
-    private var settings = OverlaySettings()
+    private var look: TickerLook.Look = TickerLook.resolve(OverlaySettings(), null)
     private var mode = TickerMode.MARQUEE
     private var items: List<String> = emptyList()
     private var index = 0
@@ -72,8 +72,8 @@ class NewsTickerView @JvmOverloads constructor(
     }
 
     /** Applies the viewer's look and the current headlines; (re)starts the animation if running. */
-    fun apply(settings: OverlaySettings, mode: TickerMode, items: List<String>) {
-        this.settings = settings
+    fun apply(look: TickerLook.Look, mode: TickerMode, items: List<String>) {
+        this.look = look
         this.mode = mode
         this.items = items.filter { it.isNotBlank() }
         index = 0
@@ -105,19 +105,22 @@ class NewsTickerView @JvmOverloads constructor(
     private fun renderChrome() {
         // The activity resolves the colours before handing the settings over; the defaults are
         // only a belt-and-braces for a caller that did not.
-        label.setTextColor(settings.textColor ?: OverlaySettings.DEFAULT_TEXT)
-        label.textSize = settings.textSizeSp.toFloat()
-        label.typeface = typefaceOf(settings.font)
+        label.setTextColor(look.textColor)
+        label.textSize = look.textSizeSp.toFloat()
+        label.typeface = typefaceOf(look.font)
         label.setPadding(dpx(20), 0, dpx(20), 0)
         bar.background = GradientDrawable().apply {
-            setColor(settings.bgColor ?: OverlaySettings.DEFAULT_BG)
+            setColor(look.bgColor)
             cornerRadius = dpx(4).toFloat()
         }
         applyInsets()
     }
 
     private fun applyInsets() {
-        val insets = TickerLayout.resolve(settings, resources.displayMetrics.density, width)
+        val insets = TickerLayout.resolve(
+            look.heightDp, look.bottomDp, look.leftDp, look.rightDp,
+            resources.displayMetrics.density, width
+        )
         val params = bar.layoutParams as? LayoutParams ?: LayoutParams(LayoutParams.MATCH_PARENT, 0)
         params.height = insets.heightPx
         params.gravity = Gravity.BOTTOM
@@ -181,12 +184,12 @@ class NewsTickerView @JvmOverloads constructor(
             if (textWidth <= barWidth) {
                 // Short enough to stand still: centre it and hold it like a card.
                 label.translationX = (barWidth - textWidth) / 2f
-                handler.postDelayed({ advance() }, TickerSequence.holdMs(settings.holdSeconds))
+                handler.postDelayed({ advance() }, TickerSequence.holdMs(look.holdSeconds))
                 return@post
             }
             val from = -textWidth
             val to = barWidth
-            val speedPx = (settings.speedDp * resources.displayMetrics.density).coerceAtLeast(1f)
+            val speedPx = (look.speedDp * resources.displayMetrics.density).coerceAtLeast(1f)
             val duration = ((to - from) / speedPx * 1000f).toLong().coerceIn(1200L, 90_000L)
             animator = ValueAnimator.ofFloat(from, to).apply {
                 this.duration = duration
@@ -205,7 +208,7 @@ class NewsTickerView @JvmOverloads constructor(
     /** One headline, one bar, for the configured seconds, then a soft fade to the next. */
     private fun card() {
         label.animate().alpha(1f).setDuration(240L).start()
-        val hold = TickerSequence.holdMs(settings.holdSeconds)
+        val hold = TickerSequence.holdMs(look.holdSeconds)
         cardTick = Runnable {
             if (!running) return@Runnable
             label.animate().alpha(0f).setDuration(220L).withEndAction {

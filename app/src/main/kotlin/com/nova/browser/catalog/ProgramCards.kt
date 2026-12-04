@@ -12,26 +12,30 @@ object ProgramCards {
 
     const val UPCOMING = 2
 
-    /** "الآن: …", "التالي: …", then plain upcoming titles, each with its start or end time. */
+    /**
+     * "الآن: …", "التالي: …", then plain upcoming titles, each with its air time. The times come
+     * from the same back-to-back timeline the player uses ([ChannelLive.windows]), so a card never
+     * promises an appointment the broadcast does not keep.
+     */
     fun build(slots: List<ChannelSlot>, secondOfDay: Int, upcoming: Int = UPCOMING): List<String> {
         if (slots.isEmpty()) return emptyList()
         // The schedule file is sorted by start, but the cards must not depend on that: a
         // hand-written test list or an edited file should still read in the right order.
         val sorted = slots.sortedBy { it.startSecond }
+        val windows = ChannelLive.windows(sorted)
         val now = ((secondOfDay % DAY) + DAY) % DAY
-        val index = sorted.indexOfLast { it.startSecond <= now }.let { if (it >= 0) it else sorted.lastIndex }
-        val current = sorted[index]
+        val playing = ChannelLive.playing(sorted, now / 60, now % 60) ?: return emptyList()
+        val index = playing.index
         val cards = ArrayList<String>(upcoming + 2)
-        if (current.title.isNotBlank()) {
-            val end = (current.startSecond + current.seconds.coerceAtLeast(1)) % DAY
-            cards += "الآن: ${current.title} — حتى ${clock(end)}"
+        val current = windows[index]
+        if (current.slot.title.isNotBlank()) {
+            cards += "الآن: ${current.slot.title} — حتى ${clock(current.endSecond)}"
         }
         for (step in 1..upcoming) {
-            val slot = sorted[(index + step) % sorted.size]
-            if (slot.title.isBlank()) continue
-            val end = (slot.startSecond + slot.seconds.coerceAtLeast(1)) % DAY
-            val label = if (step == 1) "التالي: ${slot.title}" else slot.title
-            cards += "$label — ${clock(slot.startSecond)} إلى ${clock(end)}"
+            val window = windows[(index + step) % windows.size]
+            if (window.slot.title.isBlank()) continue
+            val label = if (step == 1) "التالي: ${window.slot.title}" else window.slot.title
+            cards += "$label — ${clock(window.startSecond)} إلى ${clock(window.endSecond)}"
         }
         return cards
     }

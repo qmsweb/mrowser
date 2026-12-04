@@ -36,7 +36,15 @@ data class OverlaySettings(
     /** null = the channel's own switch decides; true/false override it. */
     val clockOverride: Boolean? = null,
     val clockFont: TickerFont = TickerFont.THMANYAH,
-    val clockSizeSp: Int = 20
+    val clockSizeSp: Int = 20,
+    /** The bar's own opacity in percent; 100 keeps whatever alpha the colour carries. */
+    val bgOpacity: Int = 100,
+    /**
+     * true once the viewer changed something here. Until then the channel's file owns the look,
+     * so a channel can be re-styled from GitHub without shipping an app update — and the first
+     * press in the panel starts from exactly what is on screen.
+     */
+    val custom: Boolean = false
 ) {
     companion object {
         val DEFAULT_BG = 0xE60B0F19.toInt()
@@ -63,6 +71,70 @@ data class OverlaySettings(
     }
 }
 
+/**
+ * The look actually drawn: the channel's file first, the viewer's own choices over it once they
+ * have made any. Pure, so "what will the bar look like" is testable without a device.
+ */
+object TickerLook {
+
+    data class Look(
+        val bgColor: Int,
+        val textColor: Int,
+        val font: TickerFont,
+        val textSizeSp: Int,
+        val heightDp: Int,
+        val bottomDp: Int,
+        val leftDp: Int,
+        val rightDp: Int,
+        val speedDp: Int,
+        val holdSeconds: Int
+    )
+
+    fun resolve(settings: OverlaySettings, spec: com.nova.browser.catalog.TickerSpec?): Look {
+        val s = seed(settings, spec)
+        return Look(
+            bgColor = opaque(s.bgColor ?: OverlaySettings.DEFAULT_BG, s.bgOpacity),
+            textColor = s.textColor ?: OverlaySettings.DEFAULT_TEXT,
+            font = s.font,
+            textSizeSp = s.textSizeSp.coerceIn(TickerLayout.MIN_TEXT_SP, TickerLayout.MAX_TEXT_SP),
+            heightDp = s.heightDp.coerceIn(TickerLayout.MIN_HEIGHT_DP, TickerLayout.MAX_HEIGHT_DP),
+            bottomDp = s.bottomDp.coerceIn(0, TickerLayout.MAX_MARGIN_DP),
+            leftDp = s.leftDp.coerceIn(0, TickerLayout.MAX_MARGIN_DP),
+            rightDp = s.rightDp.coerceIn(0, TickerLayout.MAX_MARGIN_DP),
+            speedDp = s.speedDp.coerceIn(TickerLayout.MIN_SPEED_DP, TickerLayout.MAX_SPEED_DP),
+            holdSeconds = s.holdSeconds.coerceIn(TickerLayout.MIN_HOLD_S, TickerLayout.MAX_HOLD_S)
+        )
+    }
+
+    /**
+     * The settings a panel should open on: the viewer's own if they have any, else the channel's
+     * values folded over the app's defaults — so the first press saves what is already drawn.
+     */
+    fun seed(settings: OverlaySettings, spec: com.nova.browser.catalog.TickerSpec?): OverlaySettings {
+        if (settings.custom || spec == null) return settings
+        return settings.copy(
+            font = spec.font ?: settings.font,
+            bgColor = settings.bgColor ?: spec.bgColor,
+            textColor = settings.textColor ?: spec.textColor,
+            textSizeSp = spec.textSizeSp ?: settings.textSizeSp,
+            heightDp = spec.heightDp ?: settings.heightDp,
+            bottomDp = spec.bottomDp ?: settings.bottomDp,
+            leftDp = spec.leftDp ?: settings.leftDp,
+            rightDp = spec.rightDp ?: settings.rightDp,
+            speedDp = spec.speedDp ?: settings.speedDp,
+            holdSeconds = spec.holdSeconds ?: settings.holdSeconds
+        )
+    }
+
+    /** 100% keeps the colour's own alpha (palette colours carry one); below it is the bar's. */
+    fun opaque(color: Int, percent: Int): Int {
+        val p = percent.coerceIn(0, 100)
+        if (p >= 100) return color
+        val a = 255 * p / 100
+        return (color and 0x00FFFFFF) or (a shl 24)
+    }
+}
+
 /** dp → px with the clamps a typo cannot jump over, and the bar always on screen. */
 object TickerLayout {
 
@@ -81,11 +153,21 @@ object TickerLayout {
 
     data class Insets(val leftPx: Int, val rightPx: Int, val bottomPx: Int, val heightPx: Int)
 
-    fun resolve(settings: OverlaySettings, density: Float, screenWidthPx: Int): Insets {
-        val height = px(settings.heightDp.coerceIn(MIN_HEIGHT_DP, MAX_HEIGHT_DP), density)
-        val bottom = px(settings.bottomDp.coerceIn(0, MAX_MARGIN_DP), density)
-        var left = px(settings.leftDp.coerceIn(0, MAX_MARGIN_DP), density)
-        var right = px(settings.rightDp.coerceIn(0, MAX_MARGIN_DP), density)
+    fun resolve(settings: OverlaySettings, density: Float, screenWidthPx: Int): Insets =
+        resolve(settings.heightDp, settings.bottomDp, settings.leftDp, settings.rightDp, density, screenWidthPx)
+
+    fun resolve(
+        heightDp: Int,
+        bottomDp: Int,
+        leftDp: Int,
+        rightDp: Int,
+        density: Float,
+        screenWidthPx: Int
+    ): Insets {
+        val height = px(heightDp.coerceIn(MIN_HEIGHT_DP, MAX_HEIGHT_DP), density)
+        val bottom = px(bottomDp.coerceIn(0, MAX_MARGIN_DP), density)
+        var left = px(leftDp.coerceIn(0, MAX_MARGIN_DP), density)
+        var right = px(rightDp.coerceIn(0, MAX_MARGIN_DP), density)
         if (screenWidthPx > 0) {
             val keep = (screenWidthPx * MIN_BAR_FRACTION).toInt()
             val excess = left + right + keep - screenWidthPx

@@ -154,6 +154,7 @@
     <string name="overlay_fg_cyan">سماوي</string>
     <string name="overlay_fg_black">أسود</string>
     <string name="overlay_color_custom">مخصص</string>
+    <string name="overlay_opacity">شفافية الشريط</string>
     <string name="overlay_text_size">حجم النص</string>
     <string name="overlay_height">ارتفاع الشريط</string>
     <string name="overlay_bottom">بعده عن الأسفل</string>

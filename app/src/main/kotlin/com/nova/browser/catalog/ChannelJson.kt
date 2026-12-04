@@ -17,6 +17,11 @@ data class Channel(
     val scheduleUrl: String,
     /** Whether the player shows its clock; the lineup file decides, and defaults to on. */
     val showClock: Boolean = true,
+    /**
+     * How the picture is scaled to the screen for this channel's clips. Null keeps the player's
+     * own default (`fit`): the file only overrides it when it has an opinion.
+     */
+    val fill: VideoFill? = null,
     /** The channel's news ticker: what it says, and whether it starts on. Null = no ticker. */
     val ticker: TickerSpec? = null
 )
@@ -68,6 +73,7 @@ object ChannelJson {
                 logo = parseLogo(o.opt("logo")),
                 scheduleUrl = schedule,
                 showClock = o.optBoolean("clock", true),
+                fill = VideoFill.of(o.optString("fill").ifBlank { o.optString("resize") }),
                 ticker = TickerJson.parse(o.opt("ticker"))
             )
         }
@@ -125,6 +131,7 @@ object ChannelJson {
             append("\",\"logo\":").append(logoJson(channel.logo))
             append(",\"schedule\":\"").append(esc(channel.scheduleUrl)).append("\"")
             if (!channel.showClock) append(",\"clock\":false")
+            channel.fill?.let { append(",\"fill\":\"").append(it.key).append("\"") }
             if (channel.ticker != null) append(",\"ticker\":").append(TickerJson.toJson(channel.ticker))
             append("}")
         }

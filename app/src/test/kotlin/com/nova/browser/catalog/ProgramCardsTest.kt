@@ -32,15 +32,23 @@ class ProgramCardsTest {
         assertTrue(cards[1].startsWith("التالي: حلقة 6"))
     }
 
-    @Test fun `a slot that crosses midnight reports the hour modulo the day`() {
-        val late = listOf(slot("ليلي", "23:50:00", seconds = 1200), slot("صباحي", "00:10:00"))
-        val now = ChannelScheduleJson.secondsOfDay("23:55:00")!!
-        assertEquals("الآن: ليلي — حتى 0:10", ProgramCards.build(late, now)[0])
+    @Test fun `a gap in the file's times is not a gap on air`() {
+        // The 00:00 filler is 58 s; the next episode is listed for 16:43. On the sequence
+        // timeline the episode follows it at once, so a card five minutes in says so.
+        val gapped = listOf(
+            slot("بث تجريبي", "00:00:00", 58),
+            slot("حلقة 6", "16:43:00", 1440)
+        )
+        val now = ChannelScheduleJson.secondsOfDay("00:05:00")!!
+        val cards = ProgramCards.build(gapped, now)
+        assertTrue(cards[0].startsWith("الآن: حلقة 6"))
+        assertTrue(cards[1].startsWith("التالي: بث تجريبي"))
     }
 
-    @Test fun `before the first slot, the last one from yesterday is on air`() {
+    @Test fun `before the first slot, the cycle is counted back from yesterday`() {
         val now = ChannelScheduleJson.secondsOfDay("00:05:00")!!
-        assertTrue(ProgramCards.build(slots, now)[0].startsWith("الآن: حلقة 9"))
+        // 09:27 into a 5,691 s cycle: the second episode of the lineup.
+        assertTrue(ProgramCards.build(slots, now)[0].startsWith("الآن: حلقة 7"))
     }
 
     @Test fun `an empty schedule says nothing`() {

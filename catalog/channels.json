@@ -1,5 +1,5 @@
 {
-  "version": 8,
+  "version": 10,
   "note": "Order, names, logos and each channel's optional news ticker. Each channel's programmes live in their own file under catalog/channels/; demo.json is a template that no channel points at.",
   "channels": [
     {
@@ -47,8 +47,17 @@
           "من أسرة القناة: شاركونا آراءكم في الحلقات، فرسائلكم هي التي ترسم البرنامج",
           "رسالة إلى متابعينا الصغار: المحقق كونان يعود كل يوم بحلقة جديدة بعد العصر",
           "من أسرة سبيستون: شكرًا لكل من راسلنا — ونعتذر عن تأخر الرد في العطلة"
-        ]
-      }
+        ],
+        "font": "thmanyah",
+        "textSize": 16,
+        "height": 40,
+        "bottom": 20,
+        "left": 44,
+        "right": 44,
+        "speed": 70,
+        "hold": 6
+      },
+      "fill": "stretch"
     }
   ]
 }

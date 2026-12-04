@@ -122,26 +122,29 @@ class ChannelOverlayPanel(context: Context) : FrameLayout(context) {
         row(context.getString(R.string.overlay_fg), { colorName(settings.textColor, OverlaySettings.TEXT_COLORS, true) }) { d ->
             settings = settings.copy(textColor = cycleColor(OverlaySettings.TEXT_COLORS, settings.textColor, d)); push()
         }
+        row(context.getString(R.string.overlay_opacity), { "${settings.bgOpacity} %" }) { d ->
+            settings = settings.copy(bgOpacity = (settings.bgOpacity - 10 * d).coerceIn(0, 100)); push()
+        }
         row(context.getString(R.string.overlay_text_size), { "${settings.textSizeSp}" }) { d ->
             settings = settings.copy(
-                textSizeSp = (settings.textSizeSp + 2 * d)
+                textSizeSp = (settings.textSizeSp + d)
                     .coerceIn(TickerLayout.MIN_TEXT_SP, TickerLayout.MAX_TEXT_SP)
             ); push()
         }
         row(context.getString(R.string.overlay_height), { "${settings.heightDp}" }) { d ->
             settings = settings.copy(
-                heightDp = (settings.heightDp + 4 * d)
+                heightDp = (settings.heightDp + 2 * d)
                     .coerceIn(TickerLayout.MIN_HEIGHT_DP, TickerLayout.MAX_HEIGHT_DP)
             ); push()
         }
         row(context.getString(R.string.overlay_bottom), { "${settings.bottomDp}" }) { d ->
-            settings = settings.copy(bottomDp = (settings.bottomDp + 8 * d).coerceIn(0, TickerLayout.MAX_MARGIN_DP)); push()
+            settings = settings.copy(bottomDp = (settings.bottomDp + 4 * d).coerceIn(0, TickerLayout.MAX_MARGIN_DP)); push()
         }
         row(context.getString(R.string.overlay_right), { "${settings.rightDp}" }) { d ->
-            settings = settings.copy(rightDp = (settings.rightDp + 8 * d).coerceIn(0, TickerLayout.MAX_MARGIN_DP)); push()
+            settings = settings.copy(rightDp = (settings.rightDp + 4 * d).coerceIn(0, TickerLayout.MAX_MARGIN_DP)); push()
         }
         row(context.getString(R.string.overlay_left), { "${settings.leftDp}" }) { d ->
-            settings = settings.copy(leftDp = (settings.leftDp + 8 * d).coerceIn(0, TickerLayout.MAX_MARGIN_DP)); push()
+            settings = settings.copy(leftDp = (settings.leftDp + 4 * d).coerceIn(0, TickerLayout.MAX_MARGIN_DP)); push()
         }
         row(context.getString(R.string.overlay_speed), { "${settings.speedDp}" }) { d ->
             settings = settings.copy(
@@ -183,6 +186,9 @@ class ChannelOverlayPanel(context: Context) : FrameLayout(context) {
     }
 
     private fun push() {
+        // The first press makes these the viewer's own: from here on the channel's file cannot
+        // restyle the bar under them.
+        settings = settings.copy(custom = true)
         values.forEach { it() }
         onChanged(settings)
     }

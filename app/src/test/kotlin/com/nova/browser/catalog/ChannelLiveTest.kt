@@ -2,8 +2,8 @@ package com.nova.browser.catalog
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ChannelLiveTest {
@@ -17,38 +17,45 @@ class ChannelLiveTest {
         slot(720, 1800, "https://cdn.net/noon")
     )
 
-    @Test fun `the clock decides the clip and how far into it we are`() {
+    @Test fun `the sequence decides the clip and how far into it we are`() {
+        // 12,000 s of clips from 00:00: 09:00:30 is 32,430 s in, i.e. 8,430 s into the cycle.
         val playing = ChannelLive.playing(lineup, minuteOfDay = 9 * 60, secondOfMinute = 30)!!
         assertEquals("https://cdn.net/morning", playing.slot.url)
         assertEquals(1, playing.index)
-        // 09:00:30 is 1h 30s into the 08:00 slot
+        // The morning clip began at 3,600 s on this timeline, so 7,230 - 3,600.
         assertEquals(3630L, playing.offsetSeconds)
     }
 
-    @Test fun `before the day's first slot the previous evening's last one is still on air`() {
-        val evening = listOf(
-            slot(480, 3600, "https://cdn.net/morning"),
-            slot(1200, 2700, "https://cdn.net/evening")
+    @Test fun `a clip that ends hands over at once, never repeats`() {
+        // 58 seconds of filler at 00:00, then an episode the file lists hours later.
+        val spacetoon = listOf(
+            ChannelSlot("بث تجريبي", 0, 58, "https://cdn.net/demo"),
+            ChannelSlot("حلقة 6", 16 * 3600 + 43 * 60, 1440, "https://cdn.net/ep6")
         )
-        // 01:00 is before the 08:00 slot, so yesterday's 20:00 one is still running
-        val playing = ChannelLive.playing(evening, minuteOfDay = 60, secondOfMinute = 0)!!
-        assertEquals("https://cdn.net/evening", playing.slot.url)
-        // 5h of the previous day into a 45-minute clip
-        assertEquals(18_000L % 2700L, playing.offsetSeconds)
+        val playing = ChannelLive.playing(spacetoon, minuteOfDay = 5, secondOfMinute = 0)!!
+        assertEquals("https://cdn.net/ep6", playing.slot.url)
+        assertEquals(1, playing.index)
+        assertEquals(300L - 58L, playing.offsetSeconds)
     }
 
-    @Test fun `a late slot wraps its clip inside its own window`() {
-        val playing = ChannelLive.playing(lineup, minuteOfDay = 23 * 60, secondOfMinute = 50)!!
-        assertEquals("https://cdn.net/noon", playing.slot.url)
-        // 23:00:50 is 11h 0m 50s after the 12:00 slot
-        assertEquals(39_650L % 1800L, playing.offsetSeconds)
+    @Test fun `a clip that runs past midnight wraps its end time`() {
+        val late = listOf(ChannelSlot("ليلي", 23 * 3600 + 50 * 60, 1200, "https://cdn.net/late"))
+        val windows = ChannelLive.windows(late)
+        assertEquals(23 * 3600 + 50 * 60, windows.single().startSecond)
+        assertEquals(10 * 60, windows.single().endSecond)
     }
 
-    @Test fun `a clip shorter than its slot loops until the next one`() {
-        val playing = ChannelLive.playing(lineup, minuteOfDay = 10 * 60, secondOfMinute = 0)!!
-        assertEquals("https://cdn.net/morning", playing.slot.url)
-        // 10:00 is two hours into the 08:00 slot; the clip is 7200s, so it has just restarted
+    @Test fun `the whole sequence repeats each cycle`() {
+        val playing = ChannelLive.playing(lineup, minuteOfDay = 7 * 60, secondOfMinute = 0)!!
+        // 25,200 s in = exactly two cycles of 12,600 s: back at the first clip.
+        assertEquals("https://cdn.net/night", playing.slot.url)
         assertEquals(0L, playing.offsetSeconds)
+    }
+
+    @Test fun `the windows follow the sequence, not the file's clock times`() {
+        val windows = ChannelLive.windows(lineup)
+        assertEquals(listOf(0, 3600, 10_800), windows.map { it.startSecond })
+        assertEquals(listOf(3600, 10_800, 12_600), windows.map { it.endSecond })
     }
 
     @Test fun `no lineup, nothing on air`() {

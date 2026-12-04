@@ -12,24 +12,50 @@ object ChannelLive {
     data class Playing(val slot: ChannelSlot, val index: Int, val offsetSeconds: Long)
 
     /**
-     * The clip on air at [minuteOfDay]:[secondOfMinute]. Before the day's first slot the previous
-     * day's last slot is still running ([startSecond] + 24h), and a clip that has outrun its own
-     * length simply loops until the next slot starts — the mock's stand-in for a channel that has
-     * nothing else to show. Starts carry seconds, not minutes: back-to-back episodes do not land on
-     * minute boundaries, and a floored start would either cut the tail or replay the head.
+     * The clip on air at [minuteOfDay]:[secondOfMinute], on a **back-to-back** timeline: each clip
+     * plays its own length and the next one starts the moment it ends, with no gap and no replay.
+     *
+     * The lineup's `start` fields say when the first clip of the day begins; after that the
+     * schedule is a sequence, not a set of fixed appointments. A 58-second filler at 00:00 must be
+     * followed by what the file lists next, not loop until the evening — and a clip that runs past
+     * midnight simply wraps into the next day's count. The whole sequence repeats each day.
      */
     fun playing(slots: List<ChannelSlot>, minuteOfDay: Int, secondOfMinute: Int): Playing? {
         if (slots.isEmpty()) return null
         val now = (minuteOfDay.coerceIn(0, 1439) * 60L) + secondOfMinute.coerceIn(0, 59)
-        val index = slots.indexOfLast { it.startSecond <= now }.let {
-            if (it >= 0) it else slots.lastIndex
+        val total = totalSeconds(slots)
+        // Where the day's own cycle is now: the first clip's start is the anchor, so before it
+        // the previous cycle is still running.
+        val position = (((now - slots.first().startSecond) % total) + total) % total
+        var walked = 0L
+        slots.forEachIndexed { index, slot ->
+            val length = slot.seconds.coerceAtLeast(1).toLong()
+            if (position < walked + length) {
+                return Playing(slot, index, position - walked)
+            }
+            walked += length
         }
-        val slot = slots[index]
-        var offset = now - slot.startSecond
-        if (offset < 0) offset += SECONDS_PER_DAY
-        val length = slot.seconds.coerceAtLeast(1).toLong()
-        return Playing(slot, index, offset % length)
+        // Only reachable on rounding; the last clip owns the tail.
+        val last = slots.last()
+        return Playing(last, slots.lastIndex, (position - walked + last.seconds).coerceAtLeast(0))
     }
+
+    /** When each clip is on air on the same back-to-back timeline, in the file's order. */
+    data class Window(val index: Int, val slot: ChannelSlot, val startSecond: Int, val endSecond: Int)
+
+    fun windows(slots: List<ChannelSlot>): List<Window> {
+        var cursor = slots.firstOrNull()?.startSecond ?: 0
+        return slots.mapIndexed { index, slot ->
+            val length = slot.seconds.coerceAtLeast(1)
+            val window = Window(index, slot, ((cursor % SECONDS_PER_DAY.toInt()) + SECONDS_PER_DAY.toInt()) % SECONDS_PER_DAY.toInt(),
+                ((cursor + length) % SECONDS_PER_DAY).toInt())
+            cursor += length
+            window
+        }
+    }
+
+    private fun totalSeconds(slots: List<ChannelSlot>): Long =
+        slots.sumOf { it.seconds.coerceAtLeast(1).toLong() }.coerceAtLeast(1L)
 
     /**
      * True when the newly published schedule still has [playingUrl] on air, so a background

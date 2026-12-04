@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "note": "Order, names and logos only. Each channel's programmes live in their own file under catalog/channels/; demo.json is a template that no channel points at.",
   "channels": [
     {

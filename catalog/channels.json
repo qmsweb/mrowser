@@ -21,7 +21,7 @@
         "url": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/logos/spacetoon.png",
         "animated": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/logos/spacetoon.gif",
         "anchor": "bottomRight",
-        "right": 28,
+        "right": 200,
         "bottom": 28,
         "size": 110
       },

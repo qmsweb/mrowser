@@ -65,7 +65,14 @@ class ChannelActivity : Activity() {
     private lateinit var logo: AnimatedLogoView
     private lateinit var status: View
     private lateinit var statusText: TextView
+    private lateinit var logoHint: TextView
     private lateinit var retryButton: Button
+
+    /** The channel whose broadcast this is, and the logo distance the viewer set by hand. */
+    private var channelId: String = ""
+    private var savedLogoRight: Int? = null
+    private var logoRightBeforeEdit: Int? = null
+    private var editingLogo: Boolean = false
 
     /** The channel's current programmes, replaced whenever its own file changes. */
     private var slots: List<ChannelSlot> = emptyList()
@@ -105,6 +112,7 @@ class ChannelActivity : Activity() {
         logo = findViewById(R.id.channelLogo)
         status = findViewById(R.id.channelStatus)
         statusText = findViewById(R.id.channelStatusText)
+        logoHint = findViewById(R.id.channelLogoHint)
         retryButton = findViewById(R.id.channelRetryButton)
         retryButton.setOnClickListener { channel?.let(::startChannel) }
 
@@ -113,6 +121,8 @@ class ChannelActivity : Activity() {
             showStatus(getString(R.string.channel_missing))
             return
         }
+        this.channelId = channelId
+        savedLogoRight = logoPrefs().getInt(logoKey(channelId), -1).takeIf { it >= 0 }
         val executor = Executors.newSingleThreadExecutor()
         io = executor
         val repo = ChannelRepository(
@@ -178,7 +188,11 @@ class ChannelActivity : Activity() {
             logo.visibility = View.GONE
             return
         }
-        val resolved = LogoPlacement.resolve(config, resources.displayMetrics.density)
+        // A distance the viewer set on the device wins over the file: the lineup is the default,
+        // the remote is the last word, and an edit on GitHub cannot move a logo back under their
+        // thumb every five minutes.
+        val placed = savedLogoRight?.let { config.copy(right = it) } ?: config
+        val resolved = LogoPlacement.resolve(placed, resources.displayMetrics.density)
         val params = logo.layoutParams as FrameLayout.LayoutParams
         params.gravity = when (resolved.anchor) {
             LogoAnchor.TOP_RIGHT -> Gravity.TOP or Gravity.RIGHT
@@ -326,6 +340,33 @@ class ChannelActivity : Activity() {
 
     /** A broadcast has no timeline: the seek keys do nothing, and BACK leaves the channel. */
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        // MENU opens a small on-screen ruler for the logo: no rebuild, no GitHub edit, just the
+        // remote in hand. LEFT/RIGHT move it, OK keeps the value, BACK puts it back.
+        if (keyCode == KeyEvent.KEYCODE_MENU) {
+            if (editingLogo) closeLogoEditor(save = false) else openLogoEditor()
+            return true
+        }
+        if (editingLogo) {
+            when (keyCode) {
+                KeyEvent.KEYCODE_DPAD_LEFT -> {
+                    nudgeLogo(-LOGO_STEP_DP)
+                    return true
+                }
+                KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    nudgeLogo(LOGO_STEP_DP)
+                    return true
+                }
+                KeyEvent.KEYCODE_DPAD_CENTER,
+                KeyEvent.KEYCODE_ENTER -> {
+                    closeLogoEditor(save = true)
+                    return true
+                }
+                KeyEvent.KEYCODE_BACK -> {
+                    closeLogoEditor(save = false)
+                    return true
+                }
+            }
+        }
         when (keyCode) {
             KeyEvent.KEYCODE_DPAD_LEFT,
             KeyEvent.KEYCODE_DPAD_RIGHT,
@@ -337,6 +378,44 @@ class ChannelActivity : Activity() {
             KeyEvent.KEYCODE_MEDIA_SKIP_BACKWARD -> return true
         }
         return super.onKeyDown(keyCode, event)
+    }
+
+    private fun logoPrefs() = getSharedPreferences(LOGO_PREFS, MODE_PRIVATE)
+
+    private fun logoKey(id: String) = "right_$id"
+
+    /** The distance showing on screen: what the viewer saved, else what the channel file says. */
+    private fun currentLogoRight(): Int =
+        savedLogoRight ?: channel?.logo?.right ?: LogoPlacement.DEFAULT_MARGIN_DP
+
+    private fun openLogoEditor() {
+        if (channel?.logo == null) return
+        editingLogo = true
+        logoRightBeforeEdit = savedLogoRight
+        showLogoHint()
+    }
+
+    private fun nudgeLogo(deltaDp: Int) {
+        val next = (currentLogoRight() + deltaDp).coerceIn(MIN_LOGO_DP, MAX_LOGO_DP)
+        savedLogoRight = next
+        applyLogo(channel?.logo)
+        showLogoHint()
+    }
+
+    private fun showLogoHint() {
+        logoHint.text = getString(R.string.channel_logo_hint, currentLogoRight())
+        logoHint.visibility = View.VISIBLE
+    }
+
+    private fun closeLogoEditor(save: Boolean) {
+        editingLogo = false
+        logoHint.visibility = View.GONE
+        if (save && savedLogoRight != null) {
+            logoPrefs().edit().putInt(logoKey(channelId), savedLogoRight!!).apply()
+        } else {
+            savedLogoRight = logoRightBeforeEdit
+            applyLogo(channel?.logo)
+        }
     }
 
     override fun onStart() {
@@ -373,6 +452,12 @@ class ChannelActivity : Activity() {
 
         /** How often the channel file is re-read while the channel plays: an edit lands within it. */
         private const val SCHEDULE_CHECK_MS = 5 * 60 * 1000L
+
+        /** The logo ruler: MENU opens it, LEFT/RIGHT step by [LOGO_STEP_DP], OK keeps it. */
+        private const val LOGO_PREFS = "channel_logo"
+        private const val LOGO_STEP_DP = 20
+        private const val MIN_LOGO_DP = 0
+        private const val MAX_LOGO_DP = 1200
         private const val CONNECT_TIMEOUT_MS = 15_000
         private const val READ_TIMEOUT_MS = 20_000
     }

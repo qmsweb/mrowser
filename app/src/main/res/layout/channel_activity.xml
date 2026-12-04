@@ -43,6 +43,22 @@
         android:textColor="#F4F4F6"
         android:textSize="20sp" />
 
+    <TextView
+        android:id="@+id/channelLogoHint"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="40dp"
+        android:background="@drawable/card_bg"
+        android:fontFamily="sans-serif-medium"
+        android:paddingStart="20dp"
+        android:paddingEnd="20dp"
+        android:paddingTop="12dp"
+        android:paddingBottom="12dp"
+        android:textColor="#F4F4F6"
+        android:textSize="16sp"
+        android:visibility="gone" />
+
     <LinearLayout
         android:id="@+id/channelStatus"
         android:layout_width="wrap_content"

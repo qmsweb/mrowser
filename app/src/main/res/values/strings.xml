@@ -126,6 +126,7 @@
     <string name="channel_missing">لم تُحدَّد قناة.</string>
     <string name="channel_error">تعذّر تشغيل البث.</string>
     <string name="channel_retry">إعادة المحاولة</string>
+    <string name="channel_logo_hint">موضع الشعار من اليمين: %1$d — يمين/يسار للتعديل، OK للحفظ، رجوع للإلغاء</string>
     <string name="page_menu">قائمة الصفحة</string>
     <string name="sources_title">مصادر الفيديو (%1$d)</string>
     <string name="sources_empty">لم يُكتشف بث في هذه الصفحة بعد.</string>

@@ -73,15 +73,15 @@ class ChannelsView @JvmOverloads constructor(
         v.tag = channel.id
         v.setOnClickListener { onOpen(channel) }
         v.findViewById<TextView>(R.id.channelName).text = channel.name
-        v.findViewById<TextView>(R.id.channelLetter).text =
-            channel.name.trim().take(1).ifEmpty { "•" }
+        val logo = v.findViewById<ImageView>(R.id.channelLogo)
+        val fallback = v.findViewById<ImageView>(R.id.channelFallback)
         val logoUrl = channel.logo?.url.orEmpty()
         if (logoUrl.isNotBlank()) {
-            val logo = v.findViewById<ImageView>(R.id.channelLogo)
             FaviconLoader.load(context, logoUrl, logoUrl) { bitmap ->
                 if (bitmap != null && v.tag == channel.id) {
                     logo.setImageBitmap(bitmap)
                     logo.visibility = View.VISIBLE
+                    fallback.visibility = View.GONE
                 }
             }
         }

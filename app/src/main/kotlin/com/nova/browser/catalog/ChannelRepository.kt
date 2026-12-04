@@ -5,17 +5,21 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 import java.util.concurrent.Executor
 
 /**
- * Cache-first channel lineup, the same shape as [CatalogRepository]: the last good
- * `channels.json` comes off disk at once, and the network refresh runs behind an hour's throttle.
- * A failed fetch keeps both the cache and the list. No Android types beyond the file store, so the
- * lineage is testable with a fake store, a fake fetch and a fake clock.
+ * Cache-first channel data, the same shape as [CatalogRepository]: what is on disk is answered at
+ * once, the network refresh runs behind it, and a failed fetch keeps both the cache and the list.
+ *
+ * Two documents: the lineup ([ChannelJson]) and, per channel, its own schedule ([ChannelScheduleJson]).
+ * Schedules are cached by URL, so adding a channel costs one file and no rebuild.
  */
 class ChannelRepository(
     private val store: ChannelStore,
+    private val schedules: ScheduleStore,
     private val fetch: () -> String?,
+    private val fetchUrl: (String) -> String?,
     private val io: Executor,
     private val main: (Runnable) -> Unit,
     private val now: () -> Long
@@ -42,8 +46,20 @@ class ChannelRepository(
         val diskLast = if (cache != null) store.lastRefreshAt() else 0L
         val last = maxOf(diskLast, lastAttemptAt)
         if (last > 0L && now() - last < REFRESH_INTERVAL_MS) return
-        lastAttemptAt = now()
+        refreshNow(onResult)
+    }
+
+    /**
+     * A refresh the caller asked for, ignoring the throttle: the lineup can be edited while a
+     * channel is on air. A failed fetch keeps the cache and reports it, as everywhere else.
+     */
+    fun refreshNow(onResult: (ChannelCatalog?) -> Unit) {
+        if (refreshing) {
+            onResult(cache)
+            return
+        }
         refreshing = true
+        lastAttemptAt = now()
         io.execute {
             val fetched = runCatching { fetch()?.let(ChannelJson::parse) }.getOrNull()
             if (fetched != null) store.write(fetched)
@@ -59,25 +75,25 @@ class ChannelRepository(
     }
 
     /**
-     * A refresh the caller asked for, ignoring the throttle: the channel list can be edited while
-     * a channel is on air, and the player wants the new schedule without cutting the broadcast.
-     * A failed fetch keeps the cache and reports it, as everywhere else.
+     * One channel's schedule: the disk copy first (so a channel opens instantly and works offline
+     * after the first play), then the network when [force] or when there is no copy. [onResult]
+     * runs on the main thread; null means "nothing playable could be loaded".
      */
-    fun refreshNow(onResult: (ChannelCatalog?) -> Unit) {
-        if (refreshing) return
-        refreshing = true
-        lastAttemptAt = now()
+    fun schedule(channel: Channel, force: Boolean, onResult: (ChannelSchedule?) -> Unit) {
+        val url = channel.scheduleUrl
         io.execute {
-            val fetched = runCatching { fetch()?.let(ChannelJson::parse) }.getOrNull()
-            if (fetched != null) store.write(fetched)
-            main(Runnable {
-                if (fetched != null) {
-                    cache = fetched
-                    loaded = true
+            var schedule = if (force) null else schedules.read(url)
+            if (schedule == null) {
+                val text = runCatching { fetchUrl(url) }.getOrNull()
+                if (text != null) {
+                    schedule = ChannelScheduleJson.parse(text)
+                    if (schedule != null) schedules.write(url, text)
+                } else if (!force) {
+                    schedule = schedules.read(url)
                 }
-                refreshing = false
-                onResult(cache)
-            })
+            }
+            val result = schedule
+            main(Runnable { onResult(result) })
         }
     }
 
@@ -112,7 +128,36 @@ class ChannelStore(private val file: File) {
     }
 }
 
-/** Downloads the lineup from the project's GitHub folder; blocking, called on the io executor. */
+/** Per-channel schedules, one file per schedule URL in `cacheDir/schedules`. */
+class ScheduleStore(private val dir: File) {
+
+    fun read(url: String): ChannelSchedule? {
+        val file = fileFor(url)
+        if (!file.exists()) return null
+        return runCatching { ChannelScheduleJson.parse(file.readText()) }
+            .onFailure { Log.w(TAG, "read failed: $url", it) }
+            .getOrNull()
+    }
+
+    fun write(url: String, text: String): Boolean = runCatching {
+        dir.mkdirs()
+        fileFor(url).writeText(text)
+    }.onFailure {
+        Log.w(TAG, "write failed: $url", it)
+    }.isSuccess
+
+    private fun fileFor(url: String): File {
+        val digest = MessageDigest.getInstance("SHA-256").digest(url.toByteArray())
+        val name = digest.joinToString("") { "%02x".format(it) }.take(32)
+        return File(dir, "$name.json")
+    }
+
+    private companion object {
+        private const val TAG = "ScheduleStore"
+    }
+}
+
+/** Downloads from the project's GitHub folder; blocking, called on the io executor. */
 object ChannelFetcher {
 
     const val CHANNELS_URL =
@@ -122,8 +167,11 @@ object ChannelFetcher {
     private const val TIMEOUT_MS = 10_000
     private const val MAX_BODY_BYTES = 256 * 1024
 
-    fun fetch(): String? = try {
-        val conn = (URL(CHANNELS_URL).openConnection() as HttpURLConnection).apply {
+    fun fetch(): String? = fetch(CHANNELS_URL)
+
+    /** A channel's schedule, or anything else the lineup points at. */
+    fun fetch(url: String): String? = try {
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = TIMEOUT_MS
             readTimeout = TIMEOUT_MS
             instanceFollowRedirects = true
@@ -134,7 +182,7 @@ object ChannelFetcher {
             when (conn.responseCode) {
                 HttpURLConnection.HTTP_OK -> readCapped(conn)
                 else -> {
-                    Log.w(TAG, "channels returned ${conn.responseCode}")
+                    Log.w(TAG, "fetch returned ${conn.responseCode} for $url")
                     null
                 }
             }
@@ -142,7 +190,7 @@ object ChannelFetcher {
             conn.disconnect()
         }
     } catch (e: Exception) {
-        Log.w(TAG, "fetch failed", e)
+        Log.w(TAG, "fetch failed: $url", e)
         null
     }
 

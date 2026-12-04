@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "updated": "2026-12-04",
+  "programs": [
+    {
+      "title": "أطفال الحكايات",
+      "start": "00:00",
+      "seconds": 14400,
+      "url": "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4"
+    },
+    {
+      "title": "حكايات الصباح",
+      "start": "04:00",
+      "seconds": 14400,
+      "url": "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8"
+    },
+    {
+      "title": "أدب الطفل",
+      "start": "08:00",
+      "seconds": 14400,
+      "url": "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ElephantsDream.mp4"
+    },
+    {
+      "title": "مجلة الروافد",
+      "start": "12:00",
+      "seconds": 14400,
+      "url": "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8"
+    },
+    {
+      "title": "حكايات المساء",
+      "start": "16:00",
+      "seconds": 14400,
+      "url": "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4"
+    },
+    {
+      "title": "سهرة الروافد",
+      "start": "20:00",
+      "seconds": 14400,
+      "url": "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4"
+    }
+  ]
+}

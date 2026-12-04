@@ -1,18 +1,22 @@
 package com.nova.browser.catalog
 
 /**
- * The mock channel lineup, read from the project's GitHub folder (`catalog/channels.json`).
+ * The channel lineup (`catalog/channels.json`): order, names and logos only.
  *
- * A channel is a name, a logo URL and a daily programme: an ordered list of clips, each with the
- * minute of day it starts (the player derives its "live" position from the wall clock, so there is
- * nothing to seek) and how long the clip runs. Pure parsing only — the fetch and the cache live in
- * [ChannelRepository], and the clock arithmetic in [ChannelLive].
+ * A broadcast is not here. Each channel's schedule — its clips and their start times — lives in
+ * its own file, named by [Channel.scheduleUrl], so one channel's day can be rewritten without
+ * touching the lineup or anybody else's channel. Pure parsing only: the fetch and the caches live
+ * in [ChannelRepository], the clock arithmetic in [ChannelLive], the schedule format in
+ * [ChannelScheduleJson].
  */
 data class Channel(
     val id: String,
     val name: String,
     val logo: ChannelLogo?,
-    val slots: List<ChannelSlot>
+    /** Where this channel's schedule lives: an absolute URL, or a path under the catalog folder. */
+    val scheduleUrl: String,
+    /** Whether the player shows its clock; the lineup file decides, and defaults to on. */
+    val showClock: Boolean = true
 )
 
 /** Where a channel's logo sits, and what it is: a still image and/or an animated GIF. */
@@ -33,22 +37,11 @@ data class ChannelLogo(
 
 enum class LogoAnchor { TOP_RIGHT, TOP_LEFT, BOTTOM_RIGHT, BOTTOM_LEFT }
 
-data class ChannelSlot(
-    /** The programme's name, shown nowhere yet but part of the schedule the file carries. */
-    val title: String,
-    /** Minute of day the clip starts, 0..1439. */
-    val startMinute: Int,
-    /** How long the clip runs, in seconds. */
-    val seconds: Int,
-    val url: String
-)
-
 data class ChannelCatalog(val channels: List<Channel>)
 
 object ChannelJson {
 
     private const val MAX_CHANNELS = 40
-    private const val MAX_SLOTS = 48
 
     /** Null when the document is not a channel list at all; bad entries are skipped one by one. */
     fun parse(text: String): ChannelCatalog? {
@@ -64,9 +57,16 @@ object ChannelJson {
             val id = o.optString("id").trim().ifEmpty { "ch${i + 1}" }
             val name = o.optString("name").trim()
             if (name.isEmpty()) continue
-            val slots = parseSlots(o.optJSONArray("schedule"))
-            if (slots.isEmpty()) continue
-            channels += Channel(id, name, parseLogo(o.opt("logo")), slots)
+            // No schedule reference, no channel: a tile that cannot play is a dead button.
+            val schedule = o.optString("schedule").trim()
+            if (schedule.isEmpty()) continue
+            channels += Channel(
+                id = id,
+                name = name,
+                logo = parseLogo(o.opt("logo")),
+                scheduleUrl = schedule,
+                showClock = o.optBoolean("clock", true)
+            )
         }
         return ChannelCatalog(channels)
     }
@@ -112,53 +112,17 @@ object ChannelJson {
         return if (value in 0..MAX_MARGIN_DP) value else null
     }
 
-    private fun parseSlots(array: org.json.JSONArray?): List<ChannelSlot> {
-        if (array == null) return emptyList()
-        val slots = ArrayList<ChannelSlot>()
-        for (i in 0 until minOf(array.length(), MAX_SLOTS)) {
-            val o = array.optJSONObject(i) ?: continue
-            val start = minutesOf(o.optString("start")) ?: continue
-            val url = o.optString("url").trim()
-            if (!url.startsWith("http://", ignoreCase = true) &&
-                !url.startsWith("https://", ignoreCase = true)
-            ) {
-                continue
-            }
-            val seconds = o.optInt("seconds", 0).takeIf { it > 0 } ?: DEFAULT_SLOT_SECONDS
-            slots += ChannelSlot(o.optString("title").trim(), start, seconds, url)
-        }
-        return slots.sortedBy { it.startMinute }
-    }
-
-    /** "08:30" / "8:30" / "08:30:00" → 510. Null for anything else. */
-    fun minutesOf(value: String?): Int? {
-        val text = value?.trim().orEmpty()
-        if (text.isEmpty()) return null
-        val parts = text.split(':')
-        if (parts.size < 2) return null
-        val hour = parts[0].toIntOrNull() ?: return null
-        val minute = parts[1].toIntOrNull() ?: return null
-        if (hour !in 0..23 || minute !in 0..59) return null
-        return hour * 60 + minute
-    }
-
-    /** The lineup as the file's own shape, for the disk cache (minute back to "HH:mm"). */
+    /** The lineup as this file's own shape, for the disk cache. */
     fun toJson(catalog: ChannelCatalog): String = buildString {
-        append("{\"version\":1,\"channels\":[")
+        append("{\"version\":2,\"channels\":[")
         catalog.channels.forEachIndexed { c, channel ->
             if (c > 0) append(',')
             append("{\"id\":\"").append(esc(channel.id))
             append("\",\"name\":\"").append(esc(channel.name))
             append("\",\"logo\":").append(logoJson(channel.logo))
-            append(",\"schedule\":[")
-            channel.slots.forEachIndexed { s, slot ->
-                if (s > 0) append(',')
-                append("{\"title\":\"").append(esc(slot.title))
-                append("\",\"start\":\"").append(hhmm(slot.startMinute))
-                append("\",\"seconds\":").append(slot.seconds)
-                append(",\"url\":\"").append(esc(slot.url)).append("\"}")
-            }
-            append("]}")
+            append(",\"schedule\":\"").append(esc(channel.scheduleUrl)).append("\"")
+            if (!channel.showClock) append(",\"clock\":false")
+            append("}")
         }
         append("]}")
     }
@@ -182,11 +146,6 @@ object ChannelJson {
         return "{" + parts.joinToString(",") + "}"
     }
 
-    private fun hhmm(minute: Int): String {
-        val m = ((minute % 1440) + 1440) % 1440
-        return (m / 60).toString().padStart(2, '0') + ":" + (m % 60).toString().padStart(2, '0')
-    }
-
     private fun esc(value: String): String = buildString(value.length) {
         value.forEach { c ->
             when (c) {
@@ -199,8 +158,6 @@ object ChannelJson {
             }
         }
     }
-
-    const val DEFAULT_SLOT_SECONDS = 1800
 
     /** Anything past this is a typo, not a placement: a 1080p screen is 540dp tall. */
     private const val MAX_MARGIN_DP = 2000

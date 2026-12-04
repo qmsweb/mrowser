@@ -30,13 +30,13 @@ import com.nova.browser.catalog.ChannelFetcher
 import com.nova.browser.catalog.ChannelCatalog
 import com.nova.browser.catalog.ChannelLive
 import com.nova.browser.catalog.ChannelRepository
+import com.nova.browser.catalog.ChannelSchedule
+import com.nova.browser.catalog.ChannelSlot
 import com.nova.browser.catalog.ChannelStore
+import com.nova.browser.catalog.ScheduleStore
 import com.nova.browser.web.DesktopUserAgent
 import java.io.File
-import java.text.SimpleDateFormat
 import java.util.Calendar
-import java.util.Date
-import java.util.Locale
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -67,13 +67,17 @@ class ChannelActivity : Activity() {
     private lateinit var statusText: TextView
     private lateinit var retryButton: Button
 
+    /** The channel's current programmes, replaced whenever its own file changes. */
+    private var slots: List<ChannelSlot> = emptyList()
+
     /** The slot on air, so a schedule change is noticed once; and its URL, so a retry is a retry. */
     private var onAirIndex = -1
     private var onAirUrl: String? = null
 
     private val handler = Handler(Looper.getMainLooper())
-    // 12-hour clock in Arabic: Arabic-Indic digits and the ص/م marker the locale provides.
-    private val clockFormat = SimpleDateFormat("h:mm:ss a", Locale.forLanguageTag("ar"))
+    // "3:53م": English digits, no seconds, and the Arabic half-day marker right against them.
+    private val halfDayPm = "م"
+    private val halfDayAm = "ص"
 
     private val ticker = object : Runnable {
         override fun run() {
@@ -113,7 +117,9 @@ class ChannelActivity : Activity() {
         io = executor
         val repo = ChannelRepository(
             store = ChannelStore(File(filesDir, "channels.json")),
+            schedules = ScheduleStore(File(cacheDir, "schedules")),
             fetch = ChannelFetcher::fetch,
+            fetchUrl = ChannelFetcher::fetch,
             io = executor,
             main = { task -> runOnUiThread(task) },
             now = { System.currentTimeMillis() }
@@ -140,15 +146,26 @@ class ChannelActivity : Activity() {
         onAirIndex = -1
         onAirUrl = null
         applyLogo(found.logo)
-        if (player == null) {
-            player = buildPlayer()
-            playerView.player = player
+        clock.visibility = if (found.showClock) View.VISIBLE else View.GONE
+        showStatus(getString(R.string.channel_loading))
+        // The lineup carries no programmes: this channel's own file does.
+        repository?.schedule(found, force = false) { schedule ->
+            if (isFinishing || isDestroyed) return@schedule
+            if (schedule == null) {
+                showStatus(getString(R.string.channel_unavailable), retry = true)
+                return@schedule
+            }
+            slots = schedule.slots
+            if (player == null) {
+                player = buildPlayer()
+                playerView.player = player
+            }
+            status.visibility = View.GONE
+            updateClock()
+            syncSchedule(force = true)
+            handler.removeCallbacks(ticker)
+            handler.post(ticker)
         }
-        status.visibility = View.GONE
-        updateClock()
-        syncSchedule(force = true)
-        handler.removeCallbacks(ticker)
-        handler.post(ticker)
     }
 
     /**
@@ -236,11 +253,11 @@ class ChannelActivity : Activity() {
 
     /** Puts the clip the clock says is on air on screen, at its own live offset. */
     private fun syncSchedule(force: Boolean = false) {
-        val ch = channel ?: return
         val exo = player ?: return
+        if (slots.isEmpty()) return
         val now = Calendar.getInstance()
         val minute = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE)
-        val onAir = ChannelLive.playing(ch.slots, minute, now.get(Calendar.SECOND)) ?: return
+        val onAir = ChannelLive.playing(slots, minute, now.get(Calendar.SECOND)) ?: return
         val slot = onAir.slot
         // A refresh that kept the same clip on air must not restart it, even when the schedule
         // moved that clip to another slot or edited its neighbours.
@@ -263,25 +280,41 @@ class ChannelActivity : Activity() {
      */
     private fun refreshSchedule() {
         val repo = repository ?: return
+        val current = channel ?: return
+        // The lineup first (a renamed channel or a moved logo), then this channel's own file.
         repo.refreshNow { catalog ->
             if (isFinishing || isDestroyed) return@refreshNow
-            applySchedule(catalog)
+            val updated = catalog?.channels?.firstOrNull { it.id == current.id }
+            if (updated != null && updated != channel) {
+                if (updated.logo != channel?.logo) applyLogo(updated.logo)
+                if (updated.showClock != channel?.showClock) {
+                    clock.visibility = if (updated.showClock) View.VISIBLE else View.GONE
+                }
+                channel = updated
+            }
+        }
+        repo.schedule(current, force = true) { schedule ->
+            if (isFinishing || isDestroyed) return@schedule
+            applySchedule(schedule)
         }
     }
 
-    private fun applySchedule(catalog: ChannelCatalog?) {
-        val current = channel ?: return
-        val updated = catalog?.channels?.firstOrNull { it.id == current.id } ?: return
-        if (updated.slots == current.slots && updated.logo == current.logo) return
-        val logoChanged = updated.logo != current.logo
-        channel = updated
-        if (logoChanged) applyLogo(updated.logo)
-        // syncSchedule keeps the current media item when its URL is still on air.
+    /** A new schedule lands without a cut when the clip on air is still in it. */
+    private fun applySchedule(schedule: ChannelSchedule?) {
+        if (schedule == null || schedule.slots == slots) return
+        slots = schedule.slots
         syncSchedule()
     }
 
     private fun updateClock() {
-        clock.text = clockFormat.format(Date())
+        val now = Calendar.getInstance()
+        val hour = when (val h = now.get(Calendar.HOUR)) {
+            0 -> 12
+            else -> h
+        }
+        val minute = now.get(Calendar.MINUTE).toString().padStart(2, '0')
+        val suffix = if (now.get(Calendar.AM_PM) == Calendar.PM) halfDayPm else halfDayAm
+        clock.text = "$hour:$minute$suffix"
     }
 
     private fun showStatus(message: String, retry: Boolean = false) {

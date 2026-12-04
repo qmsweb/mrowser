@@ -22,14 +22,15 @@
         android:background="@drawable/letter_tile_bg"
         android:backgroundTint="@color/control">
 
-        <TextView
-            android:id="@+id/channelLetter"
+        <!-- No logo in the file: the tile wears the app's own mark, never a bare letter. -->
+        <ImageView
+            android:id="@+id/channelFallback"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:gravity="center"
-            android:textColor="@color/text_primary"
-            android:textSize="34sp"
-            android:textStyle="bold" />
+            android:padding="10dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_launcher"
+            android:importantForAccessibility="no" />
 
         <ImageView
             android:id="@+id/channelLogo"

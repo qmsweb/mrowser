@@ -15,7 +15,7 @@ package com.nova.browser.home
 object OverlayFocus {
 
     /** A view tree D-pad focus can sit in. [NONE] is "nothing focused at all". */
-    enum class Zone { SETTINGS, HISTORY, WATCH, DOWNLOADS, CHANNELS, HOME, ERROR, PAGE, NONE }
+    enum class Zone { SETTINGS, HISTORY, WATCH, DOWNLOADS, CHANNELS, HOME, ERROR, PAGE, RAIL, NONE }
 
     /**
      * The zone that should own focus for what is on screen, or null when [focus]
@@ -37,6 +37,9 @@ object OverlayFocus {
         errorVisible: Boolean,
         focus: Zone
     ): Zone? {
+        // The rail is window chrome, not an overlay: it is on screen in every state and reachable
+        // from all of them, so focus on it is never "wrong" and must not be pulled away.
+        if (focus == Zone.RAIL) return null
         val owner = when {
             settingsVisible -> Zone.SETTINGS
             historyVisible -> Zone.HISTORY

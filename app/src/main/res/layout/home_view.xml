@@ -88,17 +88,6 @@
             android:stateListAnimator="@animator/bar_focus_scale"
             android:contentDescription="@string/remote_title" />
 
-        <ImageButton
-            android:id="@+id/homeSettingsButton"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:layout_marginStart="16dp"
-            android:background="@drawable/circle_bg"
-            android:scaleType="center"
-            android:src="@drawable/ic_settings"
-            android:tint="@color/pill_content"
-            android:stateListAnimator="@animator/bar_focus_scale"
-            android:contentDescription="@string/settings" />
     </LinearLayout>
 
     <!-- Pinned sites from the repo catalog. The whole section is gone until a catalog exists, so

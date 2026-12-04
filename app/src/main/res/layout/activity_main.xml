@@ -7,6 +7,7 @@
 
     <com.nova.browser.web.CursorLayout
         android:id="@+id/cursorLayout"
+        android:layout_marginStart="@dimen/side_rail_width"
         android:layout_width="match_parent"
         android:layout_height="match_parent">
 
@@ -197,55 +198,6 @@
         </LinearLayout>
 
 
-        <!-- The page's side rail: the three ways out of a page that are not browsing —
-             home, the channels lineup and settings. Right edge, vertically centred, so it stays
-             out of the address bar and the play chip. Like the bar, its end buttons point their
-             outward focus at themselves. -->
-        <LinearLayout
-            android:id="@+id/sideRail"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_gravity="start|center_vertical"
-            android:layout_marginStart="10dp"
-            android:orientation="vertical"
-            android:gravity="center_horizontal"
-            android:padding="6dp"
-            android:clipToPadding="false"
-            android:background="@drawable/side_rail_bg"
-            android:elevation="10dp"
-            android:visibility="gone">
-
-            <ImageButton
-                android:id="@+id/railHomeButton"
-                style="@style/Widget.Mrowser.BarIcon"
-                android:layout_marginStart="0dp"
-                android:nextFocusRight="@id/railHomeButton"
-                android:nextFocusUp="@id/railSettingsButton"
-                android:nextFocusDown="@id/railChannelsButton"
-                android:src="@drawable/ic_home"
-                android:contentDescription="@string/home" />
-
-            <ImageButton
-                android:id="@+id/railChannelsButton"
-                style="@style/Widget.Mrowser.BarIcon"
-                android:layout_marginStart="0dp"
-                android:nextFocusRight="@id/railChannelsButton"
-                android:nextFocusUp="@id/railHomeButton"
-                android:nextFocusDown="@id/railSettingsButton"
-                android:src="@drawable/ic_channels"
-                android:contentDescription="@string/channels" />
-
-            <ImageButton
-                android:id="@+id/railSettingsButton"
-                style="@style/Widget.Mrowser.BarIcon"
-                android:layout_marginStart="0dp"
-                android:nextFocusRight="@id/railSettingsButton"
-                android:nextFocusUp="@id/railChannelsButton"
-                android:nextFocusDown="@id/railHomeButton"
-                android:src="@drawable/ic_settings"
-                android:contentDescription="@string/settings" />
-        </LinearLayout>
-
         <!-- A capsule with an accent play button; CursorLayout hit-tests its bounds for OK. -->
         <TextView
             android:id="@+id/playChip"
@@ -318,41 +270,48 @@
          D-pad; over the page and under the overlays (it ranks below them in OverlayFocus). -->
     <com.nova.browser.web.PageErrorView
         android:id="@+id/pageErrorView"
+        android:layout_marginStart="@dimen/side_rail_width"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:visibility="gone" />
 
     <com.nova.browser.home.HomeView
         android:id="@+id/homeView"
+        android:layout_marginStart="@dimen/side_rail_width"
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
     <com.nova.browser.home.HistoryView
         android:id="@+id/historyView"
+        android:layout_marginStart="@dimen/side_rail_width"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:visibility="gone" />
 
     <com.nova.browser.home.WatchView
         android:id="@+id/watchView"
+        android:layout_marginStart="@dimen/side_rail_width"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:visibility="gone" />
 
     <com.nova.browser.download.DownloadsView
         android:id="@+id/downloadsView"
+        android:layout_marginStart="@dimen/side_rail_width"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:visibility="gone" />
 
     <com.nova.browser.channels.ChannelsView
         android:id="@+id/channelsView"
+        android:layout_marginStart="@dimen/side_rail_width"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:visibility="gone" />
 
     <com.nova.browser.home.SettingsView
         android:id="@+id/settingsView"
+        android:layout_marginStart="@dimen/side_rail_width"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:visibility="gone" />
@@ -420,5 +379,66 @@
             android:stateListAnimator="@animator/bar_focus_scale"
             android:text="@string/page_control_exit"
             android:textSize="18sp" />
+    </LinearLayout>
+    <!-- The right-hand rail: the app's own columns, not the page's. Full height and flush with the
+         screen edge (`start` in RTL), above every overlay, so it is reachable from home, from the
+         channels list and from a page alike. Home and Channels at the top, Settings at the bottom
+         where a TV remote reaches it without hunting. -->
+    <LinearLayout
+        android:id="@+id/sideRail"
+        android:layout_width="@dimen/side_rail_width"
+        android:layout_height="match_parent"
+        android:layout_gravity="start"
+        android:layoutDirection="rtl"
+        android:orientation="vertical"
+        android:paddingTop="24dp"
+        android:paddingBottom="24dp"
+        android:background="@drawable/side_rail_bg"
+        android:elevation="12dp">
+
+        <ImageButton
+            android:id="@+id/railHomeButton"
+            style="@style/Widget.Mrowser.BarIcon"
+            android:layout_width="56dp"
+            android:layout_height="56dp"
+            android:layout_gravity="center_horizontal"
+            android:layout_marginStart="0dp"
+            android:nextFocusRight="@id/railHomeButton"
+            android:nextFocusUp="@id/railSettingsButton"
+            android:nextFocusDown="@id/railChannelsButton"
+            android:src="@drawable/ic_home"
+            android:contentDescription="@string/home" />
+
+        <ImageButton
+            android:id="@+id/railChannelsButton"
+            style="@style/Widget.Mrowser.BarIcon"
+            android:layout_width="56dp"
+            android:layout_height="56dp"
+            android:layout_gravity="center_horizontal"
+            android:layout_marginStart="0dp"
+            android:layout_marginTop="8dp"
+            android:nextFocusRight="@id/railChannelsButton"
+            android:nextFocusUp="@id/railHomeButton"
+            android:nextFocusDown="@id/railSettingsButton"
+            android:src="@drawable/ic_channels"
+            android:contentDescription="@string/channels" />
+
+        <Space
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1" />
+
+        <ImageButton
+            android:id="@+id/railSettingsButton"
+            style="@style/Widget.Mrowser.BarIcon"
+            android:layout_width="56dp"
+            android:layout_height="56dp"
+            android:layout_gravity="center_horizontal"
+            android:layout_marginStart="0dp"
+            android:nextFocusRight="@id/railSettingsButton"
+            android:nextFocusUp="@id/railChannelsButton"
+            android:nextFocusDown="@id/railHomeButton"
+            android:src="@drawable/ic_settings"
+            android:contentDescription="@string/settings" />
     </LinearLayout>
 </FrameLayout>

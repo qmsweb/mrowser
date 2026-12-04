@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The right-hand rail: wide enough for a 56dp focus target plus its padding. -->
+    <dimen name="side_rail_width">84dp</dimen>
+</resources>

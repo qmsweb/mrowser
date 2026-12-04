@@ -46,6 +46,7 @@ import com.nova.browser.catalog.Channel
 import com.nova.browser.catalog.ChannelFetcher
 import com.nova.browser.catalog.ChannelRepository
 import com.nova.browser.catalog.ChannelStore
+import com.nova.browser.catalog.ScheduleStore
 import com.nova.browser.channels.ChannelActivity
 import com.nova.browser.channels.ChannelsView
 import com.nova.browser.catalog.CatalogFetcher
@@ -429,7 +430,9 @@ class MainActivity : Activity() {
         channelsIo = channelExecutor
         channelRepo = ChannelRepository(
             store = ChannelStore(File(filesDir, "channels.json")),
+            schedules = ScheduleStore(File(cacheDir, "schedules")),
             fetch = ChannelFetcher::fetch,
+            fetchUrl = ChannelFetcher::fetch,
             io = channelExecutor,
             main = { task -> runOnUiThread(task) },
             now = { System.currentTimeMillis() }
@@ -554,8 +557,11 @@ class MainActivity : Activity() {
         chromeClient = BrowserWebChromeClient(
             activity = this,
             container = layout,
-            onEnter = { pageMenu.dismiss(); chrome.dismiss(); playChip.visibility = View.GONE; hidePageControls(); refreshDownloadChip(); layout.invalidate() },
-            onExit = { hidePageControls(); refreshDownloadChip(); layout.invalidate() },
+            onEnter = {
+                pageMenu.dismiss(); chrome.dismiss(); playChip.visibility = View.GONE
+                hidePageControls(); refreshDownloadChip(); refreshRail(); layout.invalidate()
+            },
+            onExit = { hidePageControls(); refreshDownloadChip(); refreshRail(); layout.invalidate() },
             onTitle = { url, title -> recordHistory(url, title) },
             onPopupBlocked = { Toast.makeText(this, R.string.popup_blocked, Toast.LENGTH_SHORT).show() },
             isBlockedPopup = { url -> adBlocker.isBlockedPopup(url) },
@@ -638,7 +644,6 @@ class MainActivity : Activity() {
             onEdit = { fav -> FavoriteDialog.show(this, favorites, fav) { url -> homeView.refresh(url) } },
             onHistory = { showHistory(fromHome = true) },
             onDownloads = { showDownloads(fromHome = true) },
-            onSettings = { showSettings() },
             onUpdate = { release ->
                 UpdateDialog.show(
                     this, release, ::ensureStoragePermission, ::openObtainium,
@@ -880,13 +885,21 @@ class MainActivity : Activity() {
         settingsView.visibility == View.VISIBLE
 
     /**
-     * The side rail (home / channels / settings) rides with the page, like the address bar: shown
-     * only while a real page is the thing on screen.
+     * The rail is the app's own chrome — home, channels, settings — so it is on screen in every
+     * state, overlays included; it only steps aside for HTML5 fullscreen video, which needs the
+     * whole panel.
      */
     private fun refreshRail() {
-        val onPage = !overlayVisible() && pageErrorView.visibility != View.VISIBLE &&
-            !webViewGone && isWebUrl(webView.url.orEmpty())
-        sideRail.visibility = if (onPage) View.VISIBLE else View.GONE
+        val fullscreen = ::chromeClient.isInitialized && chromeClient.isFullscreen
+        sideRail.visibility = if (fullscreen) View.GONE else View.VISIBLE
+        // Fullscreen video gets the whole panel back; the rest of the time the page starts where
+        // the rail ends, so nothing is drawn underneath it.
+        val inset = if (fullscreen) 0 else resources.getDimensionPixelSize(R.dimen.side_rail_width)
+        val params = layout.layoutParams as ViewGroup.MarginLayoutParams
+        if (params.marginStart != inset) {
+            params.marginStart = inset
+            layout.layoutParams = params
+        }
     }
 
     private fun isWebUrl(url: String): Boolean =
@@ -1940,6 +1953,7 @@ class MainActivity : Activity() {
                 OverlayFocus.Zone.WATCH -> watchView.restoreFocus()
                 OverlayFocus.Zone.DOWNLOADS -> downloadsView.restoreFocus()
                 OverlayFocus.Zone.CHANNELS -> channelsView.restoreFocus()
+                OverlayFocus.Zone.RAIL -> sideRail.findViewById<View>(R.id.railHomeButton).requestFocus()
                 OverlayFocus.Zone.HOME -> homeView.restoreFocus()
                 OverlayFocus.Zone.ERROR -> pageErrorView.restoreFocus()
                 OverlayFocus.Zone.PAGE -> layout.requestFocus()
@@ -1963,6 +1977,7 @@ class MainActivity : Activity() {
                 watchView -> return OverlayFocus.Zone.WATCH
                 downloadsView -> return OverlayFocus.Zone.DOWNLOADS
                 channelsView -> return OverlayFocus.Zone.CHANNELS
+                sideRail -> return OverlayFocus.Zone.RAIL
                 homeView -> return OverlayFocus.Zone.HOME
                 pageErrorView -> return OverlayFocus.Zone.ERROR
                 layout -> return OverlayFocus.Zone.PAGE

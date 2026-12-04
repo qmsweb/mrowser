@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "updated": "2026-12-04",
+  "programs": [
+    {
+      "title": "أبواب الدرس",
+      "start": "00:00",
+      "seconds": 28800,
+      "url": "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/WeAreGoingOnBullrun.mp4"
+    },
+    {
+      "title": "أبواب الطريق",
+      "start": "08:00",
+      "seconds": 28800,
+      "url": "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/SubaruOutbackOnStreetAndDirt.mp4"
+    },
+    {
+      "title": "أبواب الحكاية",
+      "start": "16:00",
+      "seconds": 28800,
+      "url": "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/VolkswagenGTIReview.mp4"
+    }
+  ]
+}

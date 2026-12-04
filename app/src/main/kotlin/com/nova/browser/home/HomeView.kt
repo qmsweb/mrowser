@@ -49,7 +49,6 @@ class HomeView @JvmOverloads constructor(
     private var onHistory: () -> Unit = {}
     private var onWatch: () -> Unit = {}
     private var onDownloads: () -> Unit = {}
-    private var onSettings: () -> Unit = {}
     private var onUpdate: (Release) -> Unit = {}
     private var onQuickSite: (CatalogSite) -> Unit = {}
     private var onRemote: () -> Unit = {}
@@ -82,7 +81,6 @@ class HomeView @JvmOverloads constructor(
         downloadsButton = findViewById(R.id.homeDownloadsButton)
         downloadsButton.setOnClickListener { onDownloads() }
         findViewById<ImageButton>(R.id.homeRemoteButton).setOnClickListener { onRemote() }
-        findViewById<ImageButton>(R.id.homeSettingsButton).setOnClickListener { onSettings() }
         updateButton = findViewById(R.id.homeUpdateButton)
         updateButton.setOnClickListener { pendingUpdate?.let { release -> onUpdate(release) } }
     }
@@ -95,7 +93,6 @@ class HomeView @JvmOverloads constructor(
         onEdit: (Favorite) -> Unit,
         onHistory: () -> Unit,
         onDownloads: () -> Unit,
-        onSettings: () -> Unit,
         onUpdate: (Release) -> Unit,
         onQuickSite: (CatalogSite) -> Unit,
         onRemote: () -> Unit = {},
@@ -109,7 +106,6 @@ class HomeView @JvmOverloads constructor(
         this.onHistory = onHistory
         this.onWatch = onWatch
         this.onDownloads = onDownloads
-        this.onSettings = onSettings
         this.onUpdate = onUpdate
         this.onQuickSite = onQuickSite
         this.onRemote = onRemote

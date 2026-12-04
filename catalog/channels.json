@@ -1,50 +1,18 @@
 {
-  "version": 1,
-  "updated": "2026-12-04",
-  "note": "Mock lineup for the Channels section. Times are local wall-clock HH:mm; each channel loops the clips of its current slot until the next one starts.",
+  "version": 2,
+  "note": "Order, names and logos only. Each channel's programme is its own file in catalog/channels/.",
   "channels": [
     {
       "id": "ONETV1",
       "name": "الأولى",
-      "logo": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/logos/onetv1.png",
-      "schedule": [
-        {
-          "title": "أطفال الحكايات",
-          "start": "00:00",
-          "seconds": 14400,
-          "url": "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4"
-        },
-        {
-          "title": "حكايات الصباح",
-          "start": "04:00",
-          "seconds": 14400,
-          "url": "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8"
-        },
-        {
-          "title": "أدب الطفل",
-          "start": "08:00",
-          "seconds": 14400,
-          "url": "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ElephantsDream.mp4"
-        },
-        {
-          "title": "مجلة الروافد",
-          "start": "12:00",
-          "seconds": 14400,
-          "url": "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8"
-        },
-        {
-          "title": "حكايات المساء",
-          "start": "16:00",
-          "seconds": 14400,
-          "url": "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4"
-        },
-        {
-          "title": "سهرة الروافد",
-          "start": "20:00",
-          "seconds": 14400,
-          "url": "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4"
-        }
-      ]
+      "logo": {
+        "url": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/logos/onetv1.png",
+        "anchor": "topRight",
+        "right": 28,
+        "top": 28,
+        "size": 110
+      },
+      "schedule": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/channels/onetv1.json"
     },
     {
       "id": "spacetoon",
@@ -57,107 +25,25 @@
         "top": 300,
         "size": 110
       },
-      "schedule": [
-        {
-          "title": "صباح سبيستون",
-          "start": "00:00",
-          "seconds": 21600,
-          "url": "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerFun.mp4"
-        },
-        {
-          "title": "كواكب سبيستون",
-          "start": "06:00",
-          "seconds": 21600,
-          "url": "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8"
-        },
-        {
-          "title": "مسلسلات سبيستون",
-          "start": "12:00",
-          "seconds": 21600,
-          "url": "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ElephantsDream.mp4"
-        },
-        {
-          "title": "سهرة سبيستون",
-          "start": "18:00",
-          "seconds": 21600,
-          "url": "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/Sintel.mp4"
-        }
-      ]
+      "schedule": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/channels/spacetoon.json"
     },
     {
       "id": "bain",
       "name": "قناة بين",
       "logo": "",
-      "schedule": [
-        {
-          "title": "إعادة",
-          "start": "00:00",
-          "seconds": 21600,
-          "url": "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ElephantsDream.mp4"
-        },
-        {
-          "title": "صباح بين",
-          "start": "06:00",
-          "seconds": 21600,
-          "url": "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8"
-        },
-        {
-          "title": "بين والناس",
-          "start": "12:00",
-          "seconds": 21600,
-          "url": "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/Sintel.mp4"
-        },
-        {
-          "title": "سهرة بين",
-          "start": "18:00",
-          "seconds": 21600,
-          "url": "https://test-streams.mux.dev/pts_shift/master.m3u8"
-        }
-      ]
+      "schedule": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/channels/bain.json"
     },
     {
       "id": "sawamet",
       "name": "قناة صوامت",
       "logo": "",
-      "schedule": [
-        {
-          "title": "سواعد عُمان",
-          "start": "00:00",
-          "seconds": 43200,
-          "url": "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerFun.mp4"
-        },
-        {
-          "title": "من الميدان",
-          "start": "12:00",
-          "seconds": 43200,
-          "url": "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/TearsOfSteel.mp4"
-        }
-      ]
+      "schedule": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/channels/sawamet.json"
     },
     {
       "id": "abwab",
       "name": "قناة أبواب",
       "logo": "",
-      "schedule": [
-        {
-          "title": "أبواب الدرس",
-          "start": "00:00",
-          "seconds": 28800,
-          "url": "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/WeAreGoingOnBullrun.mp4"
-        },
-        {
-          "title": "أبواب الطريق",
-          "start": "08:00",
-          "seconds": 28800,
-          "url": "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/SubaruOutbackOnStreetAndDirt.mp4"
-        },
-        {
-          "title": "أبواب الحكاية",
-          "start": "16:00",
-          "seconds": 28800,
-          "url": "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/VolkswagenGTIReview.mp4"
-        }
-      ]
+      "schedule": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/channels/abwab.json"
     }
   ]
 }

@@ -1,5 +1,5 @@
 {
-  "version": 11,
+  "version": 12,
   "note": "Order, names, logos and each channel's optional news ticker. Each channel's programmes live in their own file under catalog/channels/; demo.json is a template that no channel points at.",
   "channels": [
     {
@@ -56,8 +56,7 @@
         "right": 0,
         "speed": 70,
         "hold": 6
-      },
-      "fill": "stretch"
+      }
     }
   ]
 }

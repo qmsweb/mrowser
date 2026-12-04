@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "updated": "2026-12-04",
+  "note": "ملف تجريبي للبث: انسخه إلى <id>.json وأشِر إليه من channels.json بـ \"schedule\". البرامج مرتبة بالوقت، وكل برنامج يُعاد تشغيله حتى يبدأ الذي بعده.",
+  "programs": [
+    {
+      "title": "برنامج تجريبي — صباح",
+      "start": "00:00",
+      "seconds": 10800,
+      "url": "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4"
+    },
+    {
+      "title": "برنامج تجريبي — ظهر",
+      "start": "06:00",
+      "seconds": 21600,
+      "url": "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8"
+    },
+    {
+      "title": "برنامج تجريبي — مساء",
+      "start": "12:00",
+      "seconds": 21600,
+      "url": "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4"
+    },
+    {
+      "title": "برنامج تجريبي — ليل",
+      "start": "18:00",
+      "seconds": 21600,
+      "url": "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ElephantsDream.mp4"
+    }
+  ]
+}

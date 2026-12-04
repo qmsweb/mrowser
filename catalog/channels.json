@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "note": "Order, names and logos only. Each channel's programme is its own file in catalog/channels/.",
+  "note": "Order, names and logos only. Each channel's programmes live in their own file under catalog/channels/; demo.json is a template that no channel points at.",
   "channels": [
     {
       "id": "ONETV1",
@@ -20,30 +20,12 @@
       "logo": {
         "url": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/logos/spacetoon.png",
         "animated": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/logos/spacetoon.gif",
-        "anchor": "topRight",
+        "anchor": "bottomRight",
         "right": 28,
-        "top": 300,
+        "bottom": 28,
         "size": 110
       },
       "schedule": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/channels/spacetoon.json"
-    },
-    {
-      "id": "bain",
-      "name": "قناة بين",
-      "logo": "",
-      "schedule": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/channels/bain.json"
-    },
-    {
-      "id": "sawamet",
-      "name": "قناة صوامت",
-      "logo": "",
-      "schedule": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/channels/sawamet.json"
-    },
-    {
-      "id": "abwab",
-      "name": "قناة أبواب",
-      "logo": "",
-      "schedule": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/channels/abwab.json"
     }
   ]
 }

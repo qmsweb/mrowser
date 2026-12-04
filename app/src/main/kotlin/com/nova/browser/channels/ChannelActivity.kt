@@ -8,7 +8,11 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
-import android.widget.ImageView
+import android.graphics.BitmapFactory
+import android.view.Gravity
+import android.widget.FrameLayout
+import com.nova.browser.catalog.LogoAnchor
+import com.nova.browser.catalog.LogoPlacement
 import android.widget.TextView
 import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
@@ -23,10 +27,10 @@ import androidx.media3.ui.PlayerView
 import com.nova.browser.R
 import com.nova.browser.catalog.Channel
 import com.nova.browser.catalog.ChannelFetcher
+import com.nova.browser.catalog.ChannelCatalog
 import com.nova.browser.catalog.ChannelLive
 import com.nova.browser.catalog.ChannelRepository
 import com.nova.browser.catalog.ChannelStore
-import com.nova.browser.home.FaviconLoader
 import com.nova.browser.web.DesktopUserAgent
 import java.io.File
 import java.text.SimpleDateFormat
@@ -58,7 +62,7 @@ class ChannelActivity : Activity() {
 
     private lateinit var playerView: PlayerView
     private lateinit var clock: TextView
-    private lateinit var logo: ImageView
+    private lateinit var logo: AnimatedLogoView
     private lateinit var status: View
     private lateinit var statusText: TextView
     private lateinit var retryButton: Button
@@ -76,6 +80,14 @@ class ChannelActivity : Activity() {
             updateClock()
             syncSchedule()
             handler.postDelayed(this, TICK_MS)
+        }
+    }
+
+    /** Re-reads the channel file while it is on air, so an edit lands without a restart. */
+    private val scheduleRefresher = object : Runnable {
+        override fun run() {
+            refreshSchedule()
+            handler.postDelayed(this, SCHEDULE_CHECK_MS)
         }
     }
 
@@ -127,14 +139,7 @@ class ChannelActivity : Activity() {
         channel = found
         onAirIndex = -1
         onAirUrl = null
-        if (found.logo.isNotBlank()) {
-            FaviconLoader.load(this, found.logo, found.logo) { bitmap ->
-                if (bitmap != null && !isFinishing) {
-                    logo.setImageBitmap(bitmap)
-                    logo.visibility = View.VISIBLE
-                }
-            }
-        }
+        applyLogo(found.logo)
         if (player == null) {
             player = buildPlayer()
             playerView.player = player
@@ -144,6 +149,64 @@ class ChannelActivity : Activity() {
         syncSchedule(force = true)
         handler.removeCallbacks(ticker)
         handler.post(ticker)
+    }
+
+    /**
+     * The logo's placement comes from the channel file (anchor + margins + width, all in dp); its
+     * content is the animated GIF when the channel has one, else the still image. A GIF that fails
+     * to decode falls back to the still, so a broken file costs the animation and not the brand.
+     */
+    private fun applyLogo(config: com.nova.browser.catalog.ChannelLogo?) {
+        if (config == null) {
+            logo.visibility = View.GONE
+            return
+        }
+        val resolved = LogoPlacement.resolve(config, resources.displayMetrics.density)
+        val params = logo.layoutParams as FrameLayout.LayoutParams
+        params.gravity = when (resolved.anchor) {
+            LogoAnchor.TOP_RIGHT -> Gravity.TOP or Gravity.RIGHT
+            LogoAnchor.TOP_LEFT -> Gravity.TOP or Gravity.LEFT
+            LogoAnchor.BOTTOM_RIGHT -> Gravity.BOTTOM or Gravity.RIGHT
+            LogoAnchor.BOTTOM_LEFT -> Gravity.BOTTOM or Gravity.LEFT
+        }
+        params.width = resolved.widthPx
+        params.height = resolved.widthPx
+        params.setMargins(resolved.leftPx, resolved.topPx, resolved.rightPx, resolved.bottomPx)
+        logo.layoutParams = params
+
+        val animated = config.animatedUrl
+        val source = animated ?: config.url
+        if (source.isBlank()) {
+            logo.visibility = View.GONE
+            return
+        }
+        logo.visibility = View.VISIBLE
+        LogoImageLoader.load(this, source) { bytes ->
+            if (isFinishing || isDestroyed) return@load
+            if (bytes != null) {
+                val isGif = source.endsWith(".gif", ignoreCase = true)
+                if (isGif) {
+                    logo.setMovie(bytes)
+                    return@load
+                }
+                val bitmap = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                if (bitmap != null) {
+                    logo.setBitmap(bitmap)
+                    return@load
+                }
+            }
+            // The animated file did not arrive or did not decode: fall back to the still logo.
+            if (animated != null && config.url.isNotBlank()) {
+                LogoImageLoader.load(this, config.url) { still ->
+                    val bitmap = still?.let {
+                        android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size)
+                    }
+                    if (bitmap != null) logo.setBitmap(bitmap) else logo.visibility = View.GONE
+                }
+            } else {
+                logo.visibility = View.GONE
+            }
+        }
     }
 
     private fun buildPlayer(): ExoPlayer {
@@ -179,13 +242,42 @@ class ChannelActivity : Activity() {
         val minute = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE)
         val onAir = ChannelLive.playing(ch.slots, minute, now.get(Calendar.SECOND)) ?: return
         val slot = onAir.slot
-        if (!force && onAir.index == onAirIndex && slot.url == onAirUrl) return
+        // A refresh that kept the same clip on air must not restart it, even when the schedule
+        // moved that clip to another slot or edited its neighbours.
+        if (!force && ChannelLive.keepsPlaying(onAirUrl, onAir)) {
+            onAirIndex = onAir.index
+            return
+        }
         onAirIndex = onAir.index
         onAirUrl = slot.url
         val item = MediaItem.Builder().setUri(slot.url).build()
         exo.setMediaItem(item, onAir.offsetSeconds * 1000L)
         exo.prepare()
         exo.play()
+    }
+
+    /**
+     * Pulls the channel file again, off the UI thread, and applies a schedule that changed while
+     * the channel was on air: new start times, new clips, or a new logo. The clip being watched
+     * survives if the new schedule still has it.
+     */
+    private fun refreshSchedule() {
+        val repo = repository ?: return
+        repo.refreshNow { catalog ->
+            if (isFinishing || isDestroyed) return@refreshNow
+            applySchedule(catalog)
+        }
+    }
+
+    private fun applySchedule(catalog: ChannelCatalog?) {
+        val current = channel ?: return
+        val updated = catalog?.channels?.firstOrNull { it.id == current.id } ?: return
+        if (updated.slots == current.slots && updated.logo == current.logo) return
+        val logoChanged = updated.logo != current.logo
+        channel = updated
+        if (logoChanged) applyLogo(updated.logo)
+        // syncSchedule keeps the current media item when its URL is still on air.
+        syncSchedule()
     }
 
     private fun updateClock() {
@@ -219,17 +311,22 @@ class ChannelActivity : Activity() {
         player?.play()
         handler.removeCallbacks(ticker)
         handler.post(ticker)
+        // On the way back in, the lineup may have been edited while the player was paused.
+        handler.removeCallbacks(scheduleRefresher)
+        handler.post(scheduleRefresher)
     }
 
     override fun onStop() {
         super.onStop()
         handler.removeCallbacks(ticker)
+        handler.removeCallbacks(scheduleRefresher)
         player?.pause()
     }
 
     override fun onDestroy() {
         super.onDestroy()
         handler.removeCallbacks(ticker)
+        handler.removeCallbacks(scheduleRefresher)
         playerView.player = null
         player?.release()
         player = null
@@ -240,6 +337,9 @@ class ChannelActivity : Activity() {
     companion object {
         const val EXTRA_CHANNEL_ID = "channel_id"
         private const val TICK_MS = 1_000L
+
+        /** How often the channel file is re-read while the channel plays: an edit lands within it. */
+        private const val SCHEDULE_CHECK_MS = 5 * 60 * 1000L
         private const val CONNECT_TIMEOUT_MS = 15_000
         private const val READ_TIMEOUT_MS = 20_000
     }

@@ -11,9 +11,27 @@ package com.nova.browser.catalog
 data class Channel(
     val id: String,
     val name: String,
-    val logo: String,
+    val logo: ChannelLogo?,
     val slots: List<ChannelSlot>
 )
+
+/** Where a channel's logo sits, and what it is: a still image and/or an animated GIF. */
+data class ChannelLogo(
+    /** The still logo, used on the channel tile and in the player when there is no GIF. */
+    val url: String,
+    /** An animated GIF (transparent background) the player draws instead of [url]. */
+    val animatedUrl: String? = null,
+    val anchor: LogoAnchor = LogoAnchor.TOP_RIGHT,
+    /** Margins in dp from the named edges; null means "use the default for that edge". */
+    val right: Int? = null,
+    val left: Int? = null,
+    val top: Int? = null,
+    val bottom: Int? = null,
+    /** Logo width in dp; the height follows the image's own ratio. */
+    val size: Int? = null
+)
+
+enum class LogoAnchor { TOP_RIGHT, TOP_LEFT, BOTTOM_RIGHT, BOTTOM_LEFT }
 
 data class ChannelSlot(
     /** The programme's name, shown nowhere yet but part of the schedule the file carries. */
@@ -48,9 +66,50 @@ object ChannelJson {
             if (name.isEmpty()) continue
             val slots = parseSlots(o.optJSONArray("schedule"))
             if (slots.isEmpty()) continue
-            channels += Channel(id, name, o.optString("logo").trim(), slots)
+            channels += Channel(id, name, parseLogo(o.opt("logo")), slots)
         }
         return ChannelCatalog(channels)
+    }
+
+    /**
+     * "logo" is either a URL string (the first shape this file had) or an object carrying the
+     * placement: `{"url": …, "animated": …, "anchor": "topRight", "right": 28, "top": 28, "size": 96}`.
+     */
+    private fun parseLogo(value: Any?): ChannelLogo? = when (value) {
+        is String -> value.trim().takeIf { it.isNotEmpty() }?.let { ChannelLogo(it) }
+        is org.json.JSONObject -> {
+            val url = value.optString("url").trim()
+            val animated = value.optString("animated").trim().ifEmpty { null }
+            if (url.isEmpty() && animated == null) {
+                null
+            } else {
+                ChannelLogo(
+                    url = url,
+                    animatedUrl = animated,
+                    anchor = anchorOf(value.optString("anchor")),
+                    right = dpOf(value, "right"),
+                    left = dpOf(value, "left"),
+                    top = dpOf(value, "top"),
+                    bottom = dpOf(value, "bottom"),
+                    size = dpOf(value, "size")
+                )
+            }
+        }
+        else -> null
+    }
+
+    private fun anchorOf(value: String): LogoAnchor = when (value.trim().lowercase()) {
+        "topleft", "top_left" -> LogoAnchor.TOP_LEFT
+        "bottomright", "bottom_right" -> LogoAnchor.BOTTOM_RIGHT
+        "bottomleft", "bottom_left" -> LogoAnchor.BOTTOM_LEFT
+        else -> LogoAnchor.TOP_RIGHT
+    }
+
+    /** A margin in dp; anything negative or absurd is ignored rather than drawn off-screen. */
+    private fun dpOf(o: org.json.JSONObject, key: String): Int? {
+        if (!o.has(key)) return null
+        val value = o.optInt(key, -1)
+        return if (value in 0..MAX_MARGIN_DP) value else null
     }
 
     private fun parseSlots(array: org.json.JSONArray?): List<ChannelSlot> {
@@ -90,8 +149,8 @@ object ChannelJson {
             if (c > 0) append(',')
             append("{\"id\":\"").append(esc(channel.id))
             append("\",\"name\":\"").append(esc(channel.name))
-            append("\",\"logo\":\"").append(esc(channel.logo))
-            append("\",\"schedule\":[")
+            append("\",\"logo\":").append(logoJson(channel.logo))
+            append(",\"schedule\":[")
             channel.slots.forEachIndexed { s, slot ->
                 if (s > 0) append(',')
                 append("{\"title\":\"").append(esc(slot.title))
@@ -102,6 +161,25 @@ object ChannelJson {
             append("]}")
         }
         append("]}")
+    }
+
+    private fun logoJson(logo: ChannelLogo?): String {
+        if (logo == null) return "\"\""
+        val parts = ArrayList<String>()
+        if (logo.url.isNotEmpty()) parts += "\"url\":\"" + esc(logo.url) + "\""
+        logo.animatedUrl?.let { parts += "\"animated\":\"" + esc(it) + "\"" }
+        parts += "\"anchor\":\"" + when (logo.anchor) {
+            LogoAnchor.TOP_RIGHT -> "topRight"
+            LogoAnchor.TOP_LEFT -> "topLeft"
+            LogoAnchor.BOTTOM_RIGHT -> "bottomRight"
+            LogoAnchor.BOTTOM_LEFT -> "bottomLeft"
+        } + "\""
+        logo.right?.let { parts += "\"right\":" + it }
+        logo.left?.let { parts += "\"left\":" + it }
+        logo.top?.let { parts += "\"top\":" + it }
+        logo.bottom?.let { parts += "\"bottom\":" + it }
+        logo.size?.let { parts += "\"size\":" + it }
+        return "{" + parts.joinToString(",") + "}"
     }
 
     private fun hhmm(minute: Int): String {
@@ -123,4 +201,7 @@ object ChannelJson {
     }
 
     const val DEFAULT_SLOT_SECONDS = 1800
+
+    /** Anything past this is a typo, not a placement: a 1080p screen is 540dp tall. */
+    private const val MAX_MARGIN_DP = 2000
 }

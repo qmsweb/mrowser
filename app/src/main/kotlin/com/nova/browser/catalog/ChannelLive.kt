@@ -30,6 +30,14 @@ object ChannelLive {
         return Playing(slot, index, offset % length)
     }
 
+    /**
+     * True when the newly published schedule still has [playingUrl] on air, so a background
+     * refresh must not restart what the viewer is watching — the clip may have moved to another
+     * slot or its neighbours may have been edited, and neither is a reason to cut the broadcast.
+     */
+    fun keepsPlaying(playingUrl: String?, playing: Playing?): Boolean =
+        playingUrl != null && playing != null && playing.slot.url == playingUrl
+
     /** The clip that follows [index] in the lineup, wrapping to the top of the schedule. */
     fun next(slots: List<ChannelSlot>, index: Int): Int =
         if (slots.isEmpty()) 0 else (index + 1) % slots.size

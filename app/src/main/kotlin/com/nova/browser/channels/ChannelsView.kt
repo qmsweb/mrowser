@@ -75,9 +75,10 @@ class ChannelsView @JvmOverloads constructor(
         v.findViewById<TextView>(R.id.channelName).text = channel.name
         v.findViewById<TextView>(R.id.channelLetter).text =
             channel.name.trim().take(1).ifEmpty { "•" }
-        if (channel.logo.isNotBlank()) {
+        val logoUrl = channel.logo?.url.orEmpty()
+        if (logoUrl.isNotBlank()) {
             val logo = v.findViewById<ImageView>(R.id.channelLogo)
-            FaviconLoader.load(context, channel.logo, channel.logo) { bitmap ->
+            FaviconLoader.load(context, logoUrl, logoUrl) { bitmap ->
                 if (bitmap != null && v.tag == channel.id) {
                     logo.setImageBitmap(bitmap)
                     logo.visibility = View.VISIBLE

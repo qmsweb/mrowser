@@ -1,0 +1,47 @@
+package com.nova.browser.catalog
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class LogoPlacementTest {
+
+    private val logo = ChannelLogo("https://x.net/a.png")
+
+    @Test fun `the defaults are the placement every channel had before`() {
+        val r = LogoPlacement.resolve(null, density = 2f)
+        assertEquals(LogoAnchor.TOP_RIGHT, r.anchor)
+        assertEquals(2 * LogoPlacement.DEFAULT_MARGIN_DP, r.rightPx)
+        assertEquals(2 * LogoPlacement.DEFAULT_MARGIN_DP, r.topPx)
+        assertEquals(2 * LogoPlacement.DEFAULT_SIZE_DP, r.widthPx)
+        // a right/top anchor leaves the opposite edges to the gravity
+        assertEquals(0, r.leftPx)
+        assertEquals(0, r.bottomPx)
+    }
+
+    @Test fun `each anchor pins its own pair of edges`() {
+        val bottomLeft = LogoPlacement.resolve(
+            logo.copy(anchor = LogoAnchor.BOTTOM_LEFT, left = 10, bottom = 20, right = 30, top = 40),
+            density = 1f
+        )
+        assertEquals(LogoAnchor.BOTTOM_LEFT, bottomLeft.anchor)
+        assertEquals(10, bottomLeft.leftPx)
+        assertEquals(20, bottomLeft.bottomPx)
+        assertEquals(0, bottomLeft.rightPx)
+        assertEquals(0, bottomLeft.topPx)
+
+        val topLeft = LogoPlacement.resolve(logo.copy(anchor = LogoAnchor.TOP_LEFT), density = 1f)
+        assertEquals(LogoPlacement.DEFAULT_MARGIN_DP, topLeft.leftPx)
+        assertEquals(LogoPlacement.DEFAULT_MARGIN_DP, topLeft.topPx)
+    }
+
+    @Test fun `a given margin replaces only its own edge`() {
+        val r = LogoPlacement.resolve(logo.copy(top = 64), density = 1f)
+        assertEquals(64, r.topPx)
+        assertEquals(LogoPlacement.DEFAULT_MARGIN_DP, r.rightPx)
+    }
+
+    @Test fun `a size in dp becomes pixels`() {
+        val r = LogoPlacement.resolve(logo.copy(size = 110), density = 3f)
+        assertEquals(330, r.widthPx)
+    }
+}

@@ -58,6 +58,29 @@ class ChannelRepository(
         }
     }
 
+    /**
+     * A refresh the caller asked for, ignoring the throttle: the channel list can be edited while
+     * a channel is on air, and the player wants the new schedule without cutting the broadcast.
+     * A failed fetch keeps the cache and reports it, as everywhere else.
+     */
+    fun refreshNow(onResult: (ChannelCatalog?) -> Unit) {
+        if (refreshing) return
+        refreshing = true
+        lastAttemptAt = now()
+        io.execute {
+            val fetched = runCatching { fetch()?.let(ChannelJson::parse) }.getOrNull()
+            if (fetched != null) store.write(fetched)
+            main(Runnable {
+                if (fetched != null) {
+                    cache = fetched
+                    loaded = true
+                }
+                refreshing = false
+                onResult(cache)
+            })
+        }
+    }
+
     companion object {
         const val REFRESH_INTERVAL_MS = 60L * 60L * 1000L
     }

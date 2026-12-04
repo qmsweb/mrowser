@@ -16,15 +16,16 @@
         app:use_controller="false"
         app:resize_mode="fit" />
 
-    <ImageView
+    <!-- A still PNG or a transparent GIF; the channel's own file decides the placement, so it
+         starts hidden and gets its margins in code. -->
+    <com.nova.browser.channels.AnimatedLogoView
         android:id="@+id/channelLogo"
-        android:layout_width="72dp"
-        android:layout_height="72dp"
+        android:layout_width="96dp"
+        android:layout_height="96dp"
         android:layout_gravity="top|right"
         android:layout_marginTop="28dp"
         android:layout_marginEnd="28dp"
         android:importantForAccessibility="no"
-        android:scaleType="fitCenter"
         android:visibility="gone" />
 
     <TextView

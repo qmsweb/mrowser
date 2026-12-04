@@ -1,6 +1,8 @@
 package com.nova.browser.catalog
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -51,6 +53,24 @@ class ChannelLiveTest {
 
     @Test fun `no lineup, nothing on air`() {
         assertNull(ChannelLive.playing(emptyList(), 600, 0))
+    }
+
+    @Test fun `a refreshed schedule keeps the clip that is still on air`() {
+        val onAir = ChannelLive.playing(lineup, minuteOfDay = 9 * 60, secondOfMinute = 30)!!
+        assertTrue(ChannelLive.keepsPlaying(onAir.slot.url, onAir))
+
+        // The same clip moved to another slot index by an edit: still no cut.
+        val moved = ChannelLive.Playing(onAir.slot, index = 2, offsetSeconds = 42)
+        assertTrue(ChannelLive.keepsPlaying(onAir.slot.url, moved))
+
+        // A different clip is on air now: the player has to switch.
+        val other = ChannelLive.Playing(lineup[2], index = 2, offsetSeconds = 0)
+        assertFalse(ChannelLive.keepsPlaying(onAir.slot.url, other))
+    }
+
+    @Test fun `no clip on air means nothing to keep`() {
+        assertFalse(ChannelLive.keepsPlaying(null, null))
+        assertFalse(ChannelLive.keepsPlaying("https://cdn.net/x", null))
     }
 
     @Test fun `the lineup wraps around`() {

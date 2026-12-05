@@ -15,16 +15,14 @@ import android.widget.TextView
 import com.nova.browser.R
 
 /**
- * The TV-side pairing dialog: a QR the phone scans and a live line that confirms a link
- * arrived. The LAN server lives exactly as long as the dialog does.
+ * The TV-side pairing dialog: a QR the phone scans and a live line that confirms a link arrived.
+ * The server belongs to [RemoteLinkHost] and is already running, so the dialog only paints the
+ * address the host reports — reopening it later shows the same live page, even after a link has
+ * been played.
  */
 object RemoteLinkDialog {
 
-    fun show(
-        activity: Activity,
-        favorites: () -> List<Pair<String, String>>,
-        onLink: (String) -> Unit
-    ): Dialog {
+    fun show(activity: Activity): Dialog {
         val dialog = Dialog(activity, R.style.Theme_Mrowser)
         val view = LayoutInflater.from(activity).inflate(R.layout.remote_dialog, null)
         dialog.setContentView(view)
@@ -39,50 +37,30 @@ object RemoteLinkDialog {
         val margin = (40 * metrics.density).toInt()
         val width = (metrics.widthPixels - margin * 2).coerceIn(1, metrics.widthPixels)
         val qrPx = metrics.widthPixels.coerceIn(320, 600)
-        val ip = LanAddress.ipv4()
 
         close.setOnClickListener { dialog.dismiss() }
+        dialog.setOnShowListener { close.requestFocus() }
 
-        var server: RemoteServer? = null
-        dialog.setOnShowListener {
-            close.requestFocus()
-            if (ip == null) {
-                showNoNetwork(activity, qrFrame, scanHint, addressValue, status)
-                return@setOnShowListener
-            }
-            val candidate = RemoteServer(
-                onLink = { url ->
-                    activity.runOnUiThread {
-                        if (activity.isFinishing || activity.isDestroyed || !dialog.isShowing) {
-                            return@runOnUiThread
-                        }
-                        status.visibility = View.VISIBLE
-                        status.text = activity.getString(R.string.remote_received) + "\n" + url
-                        onLink(url)
-                    }
-                },
-                favorites = favorites,
-                // The pairing page's font and logo. Only these names are ever asked for.
-                asset = { name ->
-                    runCatching {
-                        activity.assets.open("pairing/$name").use { it.readBytes() }
-                    }.getOrNull()
-                }
-            )
-            val port = candidate.start()
-            if (port == null) {
-                showNoNetwork(activity, qrFrame, scanHint, addressValue, status)
-                return@setOnShowListener
-            }
-            server = candidate
-            val address = "http://$ip:$port/"
+        // The address is re-read here, not captured at launch: after a Wi-Fi change the QR shows
+        // the address the phone can actually reach now.
+        val address = RemoteLinkHost.address()
+        if (address == null) {
+            showNoNetwork(activity, qrFrame, scanHint, addressValue, status)
+        } else {
             addressValue.text = address
             qr.setImageBitmap(QrCode.bitmap(address, qrPx))
         }
-        dialog.setOnDismissListener {
-            server?.stop()
-            server = null
+
+        // Only this line is tied to the dialog; the link itself is handled by the Activity through
+        // RemoteLinkHost whether or not the dialog is open.
+        RemoteLinkHost.onArrival { url ->
+            activity.runOnUiThread {
+                if (activity.isFinishing || activity.isDestroyed || !dialog.isShowing) return@runOnUiThread
+                status.visibility = View.VISIBLE
+                status.text = activity.getString(R.string.remote_received) + "\n" + url
+            }
         }
+        dialog.setOnDismissListener { RemoteLinkHost.onArrival(null) }
 
         dialog.window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))

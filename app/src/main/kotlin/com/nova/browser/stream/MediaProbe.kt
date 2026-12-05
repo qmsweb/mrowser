@@ -114,6 +114,29 @@ object MediaProbe {
               } catch (e) {}
             }
 
+            // Some players never put their <video> in the document — it is created, given a src
+            // and played. play()/load() are then the only moments the element is reachable, and
+            // catching them costs nothing when the element was already scanned.
+            try {
+              var mediaProto = window.HTMLMediaElement && window.HTMLMediaElement.prototype;
+              if (mediaProto) {
+                var nativePlay = mediaProto.play;
+                if (typeof nativePlay === 'function') {
+                  mediaProto.play = function () {
+                    try { reportVideo(this); } catch (e) {}
+                    return nativePlay.apply(this, arguments);
+                  };
+                }
+                var nativeLoad = mediaProto.load;
+                if (typeof nativeLoad === 'function') {
+                  mediaProto.load = function () {
+                    try { reportVideo(this); } catch (e) {}
+                    return nativeLoad.apply(this, arguments);
+                  };
+                }
+              }
+            } catch (e) {}
+
             // performance entries: a manifest the page fetched while loading is already in the
             // past by the time this script runs, so the fetch/XHR hooks never saw it.
             function sweepTimeline(win) {
@@ -134,6 +157,30 @@ object MediaProbe {
                 if (!doc || typeof doc.getElementsByTagName !== 'function') return;
                 var videos = doc.getElementsByTagName('video');
                 for (var i = 0; i < videos.length; i++) reportVideo(videos[i]);
+              } catch (e) {}
+              // Open shadow roots: a player component can keep its <video> in one, where
+              // getElementsByTagName on the document never reaches it. Depth-limited so a page
+              // cannot make the probe walk forever.
+              try {
+                if (!doc || typeof doc.querySelectorAll !== 'function') return;
+                scanShadowRoots(doc, 0);
+              } catch (e) {}
+            }
+
+            function scanShadowRoots(root, depth) {
+              try {
+                if (!root || depth > 4 || typeof root.querySelectorAll !== 'function') return;
+                var hosts = root.querySelectorAll('*');
+                for (var i = 0; i < hosts.length; i++) {
+                  var shadow = null;
+                  try { shadow = hosts[i].shadowRoot; } catch (e) { shadow = null; }
+                  if (!shadow) continue;
+                  try {
+                    var videos = shadow.querySelectorAll('video');
+                    for (var j = 0; j < videos.length; j++) reportVideo(videos[j]);
+                  } catch (e) {}
+                  scanShadowRoots(shadow, depth + 1);
+                }
               } catch (e) {}
             }
 
@@ -188,6 +235,13 @@ object MediaProbe {
 
             sweepTimeline();
             scan();
+            // Players that build themselves after the load event, beyond the late re-injection
+            // MainActivity does: a few cheap sweeps make sure their <video>/manifest is seen even
+            // when no DOM mutation announces it.
+            try {
+              var sweeps = [1200, 3000, 6000, 10000];
+              for (var s = 0; s < sweeps.length; s++) setTimeout(scan, sweeps[s]);
+            } catch (e) {}
           } catch (e) {}
         })();
     """.trimIndent()

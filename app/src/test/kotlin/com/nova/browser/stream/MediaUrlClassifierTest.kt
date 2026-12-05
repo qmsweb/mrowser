@@ -72,6 +72,20 @@ class MediaUrlClassifierTest {
         assertEquals(MediaKind.OTHER, MediaUrlClassifier.classify("https://x.net/jumped?x=1"))
     }
 
+    @Test fun `classifies extensionless format query values and index endpoints`() {
+        assertEquals(MediaKind.MANIFEST_HLS, MediaUrlClassifier.classify("https://x.net/api/v1/live?format=hls&token=abc"))
+        assertEquals(MediaKind.MANIFEST_HLS, MediaUrlClassifier.classify("https://x.net/api/video/77?type=m3u8"))
+        assertEquals(MediaKind.MANIFEST_HLS, MediaUrlClassifier.classify("https://x.net/hls/12345/index?token=abc"))
+        assertEquals(MediaKind.MANIFEST_DASH, MediaUrlClassifier.classify("https://x.net/api/vod/12?format=dash"))
+    }
+
+    @Test fun `format values are read as whole values only`() {
+        // A token that merely contains "hls" is not a format, and an ordinary query is not media.
+        assertEquals(MediaKind.OTHER, MediaUrlClassifier.classify("https://x.net/page?ref=hls123"))
+        assertEquals(MediaKind.OTHER, MediaUrlClassifier.classify("https://x.net/page?token=abc&lang=ar"))
+        assertEquals(MediaKind.PROGRESSIVE, MediaUrlClassifier.classify("https://x.net/v/movie.flv"))
+    }
+
     @Test fun `flags ad hosts including subdomains`() {
         assertTrue(MediaUrlClassifier.isAdHost("https://pubads.g.doubleclick.net/x.m3u8"))
         assertTrue(MediaUrlClassifier.isAdHost("https://googlesyndication.com/a"))

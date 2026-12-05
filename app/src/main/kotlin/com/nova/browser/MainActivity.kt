@@ -88,6 +88,7 @@ import com.nova.browser.home.WatchView
 import com.nova.browser.player.PlayerActivity
 import com.nova.browser.remote.RemoteLink
 import com.nova.browser.remote.RemoteLinkDialog
+import com.nova.browser.remote.RemoteLinkHost
 import com.nova.browser.stream.MediaBridge
 import com.nova.browser.stream.MediaProbe
 import com.nova.browser.stream.PlaybackRequest
@@ -459,7 +460,8 @@ class MainActivity : Activity() {
         // onCreate itself — those classes don't exist below API 24, and a method ART can't fully
         // resolve gets verified interpreted-with-checks instead of fast, which would otherwise
         // apply to the whole of onCreate.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) registerServiceWorkerAdBlock()
+        // Registered after the sniffer exists (below): a service worker's fetches must reach it
+        // too, or a manifest a site loads through its worker is never seen.
 
         sniffer = StreamSniffer(
             userAgent = { webView.settings.userAgentString },
@@ -488,6 +490,20 @@ class MainActivity : Activity() {
         // the first load, so a page that fetches its manifest immediately is still covered.
         mediaBridge = MediaBridge(sniffer)
         webView.addJavascriptInterface(mediaBridge, MediaProbe.BRIDGE)
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) registerServiceWorkerClient()
+
+        // The QR page answers for as long as the app is open, not just while its dialog is: a
+        // played link used to dismiss the dialog (onStop) and take the server down with it.
+        RemoteLinkHost.start(
+            onLink = { url ->
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) handleRemoteLink(url)
+                }
+            },
+            favorites = { favorites.findAll().map { it.title to it.url } },
+            assets = applicationContext.assets
+        )
 
         externalLinks = ExternalIntentLauncher(
             context = this,
@@ -1242,11 +1258,7 @@ class MainActivity : Activity() {
     /** The QR dialog: a phone sends a link to the TV over the LAN. */
     private fun showRemoteDialog() {
         remoteDialog?.dismiss()
-        remoteDialog = RemoteLinkDialog.show(
-            activity = this,
-            favorites = { favorites.findAll().map { it.title to it.url } },
-            onLink = { url -> handleRemoteLink(url) }
-        )
+        remoteDialog = RemoteLinkDialog.show(this)
     }
 
     /** A link from the phone: direct media opens in the player, anything else in the page. */
@@ -1808,7 +1820,8 @@ class MainActivity : Activity() {
     override fun onStop() {
         super.onStop()
         hidePageControls()
-        // The LAN server must not outlive the dialog that explains it.
+        // The dialog goes with the Activity, but RemoteLinkHost's server stays up: the phone's
+        // page must keep working while the player is in front.
         if (remoteDialog?.isShowing == true) remoteDialog?.dismiss()
         remoteDialog = null
     }
@@ -1857,7 +1870,7 @@ class MainActivity : Activity() {
         // after finish(), along with the WebView and the ~740 KB BlockList. Clearing it here
         // also stops a recreated Activity's service-worker fetches from being filtered by this
         // now-stale AdBlocker (stale pageHost, stale settings cache).
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) unregisterServiceWorkerAdBlock()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) unregisterServiceWorkerClient()
         updateIo.shutdownNow()
         catalogIo.shutdownNow()
         channelsIo?.shutdownNow()
@@ -1877,20 +1890,31 @@ class MainActivity : Activity() {
         if (isFinishing && !isChangingConfigurations) {
             crashedUrl = null
             rendererKilled = false
+            // The app is leaving for good: the QR page stops answering here, not at onStop
+            // (which also fires when the player comes to the front).
+            RemoteLinkHost.stop()
         }
     }
 
     /** Service-worker fetches bypass WebViewClient.shouldInterceptRequest entirely, so they need
-     *  their own intercept hook. Kept out of onCreate — see the call site there. */
-    private fun registerServiceWorkerAdBlock() {
+     *  their own intercept hook — for the blocklist and for the sniffer. Kept out of onCreate —
+     *  see the call site there. */
+    private fun registerServiceWorkerClient() {
         ServiceWorkerController.getInstance().setServiceWorkerClient(object : ServiceWorkerClient() {
-            override fun shouldInterceptRequest(request: WebResourceRequest): WebResourceResponse? =
-                adBlocker.interceptServiceWorker(request)
+            override fun shouldInterceptRequest(request: WebResourceRequest): WebResourceResponse? {
+                // A manifest or media file a site fetches from its worker was invisible to the
+                // sniffer: no WebView request is made for it. Sniff it before blocking, so an ad
+                // filter decision cannot hide a real stream (the sniffer drops listed hosts itself).
+                request.url?.toString()?.let { url ->
+                    sniffer.onRequest(url, request.requestHeaders.orEmpty(), false)
+                }
+                return adBlocker.interceptServiceWorker(request)
+            }
         })
     }
 
-    /** Counterpart to [registerServiceWorkerAdBlock]; see [onDestroy]. */
-    private fun unregisterServiceWorkerAdBlock() {
+    /** Counterpart to [registerServiceWorkerClient]; see [onDestroy]. */
+    private fun unregisterServiceWorkerClient() {
         ServiceWorkerController.getInstance().setServiceWorkerClient(null)
     }
 

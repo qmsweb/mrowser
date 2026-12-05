@@ -13,7 +13,7 @@ object MediaUrlClassifier {
         "imasdk.googleapis.com", "amazon-adsystem.com", "adnxs.com", "scorecardresearch.com"
     )
 
-    private val PROGRESSIVE_EXTENSIONS = listOf(".mp4", ".m4v", ".webm", ".mkv")
+    private val PROGRESSIVE_EXTENSIONS = listOf(".mp4", ".m4v", ".webm", ".mkv", ".flv")
 
     /** Filename words that mark a piece of a stream rather than a whole file. */
     private val SEGMENT_WORDS = setOf("init", "dashinit", "seg", "segment", "chunk", "frag", "fragment")
@@ -21,8 +21,12 @@ object MediaUrlClassifier {
     /** Same words glued to a number, as in "seg12" / "chunk0001". */
     private val SEGMENT_PREFIX = Regex("^(init|seg|segment|chunk|frag|fragment)\\d+$")
 
-    /** Path words that name a manifest when they sit beside an "hls" path segment. */
-    private val HLS_ENDPOINT_WORDS = setOf("manifest", "playlist", "master")
+    /** Path words that name a manifest endpoint when they sit beside an "hls"/"dash" segment. */
+    private val HLS_ENDPOINT_WORDS = setOf("manifest", "playlist", "master", "index", "chunklist")
+
+    /** Query values that name the format without an extension: `?format=hls`, `?type=m3u8`. */
+    private val HLS_FORMAT_VALUES = setOf("hls", "m3u8", "m3u")
+    private val DASH_FORMAT_VALUES = setOf("dash", "mpd")
 
     /** Extensionless markers, word-bounded so "format=mpd" matches but "jumped" does not. */
     private val HLS_TOKEN = Regex("(^|[^a-z0-9])m3u8([^a-z0-9]|$)")
@@ -49,10 +53,12 @@ object MediaUrlClassifier {
         }
     }
 
-    /** Extensionless HLS: a marker token, or an "hls" path segment beside a manifest word. */
+    /** Extensionless HLS: a marker token, a format value, or an "hls" path segment beside a
+     *  manifest word. */
     private fun hasHlsMarker(path: String, query: String): Boolean {
         val haystack = "$path $query"
         if (HLS_TOKEN.containsMatchIn(haystack) || PLAYLIST_M3U_TOKEN.containsMatchIn(haystack)) return true
+        if (formatValueIn(query, HLS_FORMAT_VALUES)) return true
         // /hls/manifest?token=… names neither m3u8 nor mpd; the path shape is the marker.
         val words = path.split(NON_ALNUM).filter { it.isNotEmpty() }
         return "hls" in words && words.any { it in HLS_ENDPOINT_WORDS }
@@ -60,9 +66,27 @@ object MediaUrlClassifier {
 
     private fun hasDashMarker(path: String, query: String): Boolean {
         if (DASH_TOKEN.containsMatchIn("$path $query")) return true
+        if (formatValueIn(query, DASH_FORMAT_VALUES)) return true
         // /dash/manifest?token=… names no mpd; the path shape is the marker, as for HLS.
         val words = path.split(NON_ALNUM).filter { it.isNotEmpty() }
         return "dash" in words && words.any { it in HLS_ENDPOINT_WORDS }
+    }
+
+    /**
+     * True when a query parameter's value is exactly one of [values]: `?format=hls`,
+     * `?type=mpd&…`. Only the value is read — a token that happens to contain "hls" is not a
+     * format — and a parameter with no value (`?hls`) counts as itself.
+     */
+    private fun formatValueIn(query: String, values: Set<String>): Boolean {
+        if (query.isEmpty()) return false
+        for (part in query.split('&')) {
+            if (part.isEmpty()) continue
+            val equals = part.indexOf('=')
+            val name = if (equals < 0) part else part.substring(0, equals)
+            val value = if (equals < 0) name else part.substring(equals + 1)
+            if (value in values) return true
+        }
+        return false
     }
 
     /**

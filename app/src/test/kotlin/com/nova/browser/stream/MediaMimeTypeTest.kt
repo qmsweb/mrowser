@@ -28,6 +28,12 @@ class MediaMimeTypeTest {
         assertEquals(MediaKind.MANIFEST_HLS, MediaMimeType.kindOf("application/x-mpegURL"))
         assertEquals(MediaKind.MANIFEST_HLS, MediaMimeType.kindOf("application/vnd.apple.mpegurl; charset=utf-8"))
         assertEquals(MediaKind.MANIFEST_HLS, MediaMimeType.kindOf("audio/mpegurl", "https://x.net/live"))
+        assertEquals(MediaKind.MANIFEST_HLS, MediaMimeType.kindOf("application/mpegurl", "https://x.net/play?id=7"))
+        assertEquals(MediaKind.MANIFEST_HLS, MediaMimeType.kindOf("audio/x-mpegurl", "https://x.net/play?id=7"))
+    }
+
+    @Test fun `maps an flv file as progressive`() {
+        assertEquals(MediaKind.PROGRESSIVE, MediaMimeType.kindOf("video/x-flv", "https://x.net/v/movie.flv"))
     }
 
     @Test fun `maps dash mime`() {

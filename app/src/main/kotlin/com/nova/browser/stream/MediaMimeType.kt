@@ -15,14 +15,17 @@ object MediaMimeType {
     private val HLS_MIMES = setOf(
         "application/x-mpegurl",
         "application/vnd.apple.mpegurl",
-        "audio/mpegurl"
+        "application/mpegurl",
+        "audio/mpegurl",
+        "audio/x-mpegurl"
     )
 
     private val PROGRESSIVE_MIMES = setOf(
         "video/mp4",
         "video/webm",
         "video/x-matroska",
-        "video/quicktime"
+        "video/quicktime",
+        "video/x-flv"
     )
 
     private val SEGMENT_MIMES = setOf("video/mp2t", "video/iso.segment")

@@ -77,4 +77,19 @@ class TickerJsonTest {
         assertEquals(0xFF102A56.toInt(), TickerJson.colorOf("#102A56"))
         assertEquals(0x80102A56.toInt(), TickerJson.colorOf("#80102A56"))
     }
+
+    /**
+     * The file the app actually serves: Spacetoon's bar scrolls (marquee), it is not a card deck,
+     * and it still carries the guide. The file is edited by hand, so a silent flip back to
+     * "card" would only show up on a TV otherwise.
+     */
+    @Test fun `the shipped Spacetoon bar scrolls`() {
+        val file = java.io.File("../catalog/channels.json")
+            .takeIf { it.exists() } ?: java.io.File("catalog/channels.json")
+        val channels = ChannelJson.parse(file.readText())!!.channels
+        val spacetoon = channels.single { it.id == "spacetoon" }
+        assertEquals(TickerMode.MARQUEE, spacetoon.ticker?.mode)
+        assertEquals(true, spacetoon.ticker?.scheduleCards)
+        assertEquals(true, spacetoon.ticker?.enabled)
+    }
 }

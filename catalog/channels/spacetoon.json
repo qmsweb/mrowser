@@ -1,43 +1,19 @@
 {
-  "version": 5,
+  "version": 6,
   "updated": "2026-12-05",
-  "note": "بث تجريبي: الفيديو التجريبي من منتصف الليل حتى 16:43، ثم حلقات المحقق كونان (الجزء السابع): الحلقة 1 ثم الحلقات 7–10 متتالية بلا فواصل، وأولها يبدأ 16:43:00. الشريط الإخباري صار تمريرًا متحركًا (marquee) بدل البطاقات الثابتة.",
+  "note": "حُذف المحقق كونان والبث التجريبي. الجدول الآن حلقة أولى من بينكي وبرين ثم حلقة أولى من القناع متتاليتين بلا فواصل، ويعيدان نفسيهما في دورة يومية مستمرة (المدة الكلية 43:13).",
   "programs": [
     {
-      "title": "سبيستون — بث تجريبي",
+      "title": "بينكي وبرين — الحلقة 1",
       "start": "00:00:00",
-      "seconds": 58,
-      "url": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/streams/spacetoon_demo.mp4"
+      "seconds": 1239,
+      "url": "https://ccdko80.com/videos/pbs1/01.mp4"
     },
     {
-      "title": "المحقق كونان — الحلقة 1",
-      "start": "16:43:00",
-      "seconds": 1440,
-      "url": "https://ccdko80.com/videos/c7/c-ep5s7.mp4"
-    },
-    {
-      "title": "المحقق كونان — الحلقة 7",
-      "start": "17:07:00",
-      "seconds": 1444,
-      "url": "https://ccdko80.com/videos/c7/c-ep7s7.mp4"
-    },
-    {
-      "title": "المحقق كونان — الحلقة 8",
-      "start": "17:31:04",
-      "seconds": 1370,
-      "url": "https://ccdko80.com/videos/c7/c-ep8s7.mp4"
-    },
-    {
-      "title": "المحقق كونان — الحلقة 9",
-      "start": "17:53:54",
-      "seconds": 1437,
-      "url": "https://ccdko80.com/videos/c7/c-ep9s7.mp4"
-    },
-    {
-      "title": "المحقق كونان — الحلقة 10",
-      "start": "18:17:51",
-      "seconds": 1418,
-      "url": "https://ccdko80.com/videos/c7/c-ep10s7.mp4"
+      "title": "القناع — الحلقة 1",
+      "start": "00:20:39",
+      "seconds": 1354,
+      "url": "https://ccdko80.com/videos/qina3/01.mp4"
     }
   ]
 }

@@ -79,17 +79,17 @@ class TickerJsonTest {
     }
 
     /**
-     * The file the app actually serves: Spacetoon's bar scrolls (marquee), it is not a card deck,
-     * and it still carries the guide. The file is edited by hand, so a silent flip back to
-     * "card" would only show up on a TV otherwise.
+     * The file the app actually serves: Spacetoon's bar is off (the channel asked for it hidden),
+     * but stays a scrolling marquee with the guide when the viewer turns it on — it must not fall
+     * back to the card deck. The file is edited by hand, so a silent flip would only show on a TV.
      */
-    @Test fun `the shipped Spacetoon bar scrolls`() {
+    @Test fun `the shipped Spacetoon bar is off but still a marquee`() {
         val file = java.io.File("../catalog/channels.json")
             .takeIf { it.exists() } ?: java.io.File("catalog/channels.json")
         val channels = ChannelJson.parse(file.readText())!!.channels
         val spacetoon = channels.single { it.id == "spacetoon" }
         assertEquals(TickerMode.MARQUEE, spacetoon.ticker?.mode)
         assertEquals(true, spacetoon.ticker?.scheduleCards)
-        assertEquals(true, spacetoon.ticker?.enabled)
+        assertEquals(false, spacetoon.ticker?.enabled)
     }
 }

@@ -238,5 +238,24 @@ falls back to the release URL plus the Obtainium route.
 
 Actions are pinned to commit SHAs (supply-chain safety); `.github/dependabot.yml` opens weekly PRs bumping those pins.
 
-**Releasing:** bump `versionCode` (must increase per release) + `versionName` in `app/build.gradle.kts`, push, then `gh release create vX.Y.Z --prerelease --title … --notes …` — the published event triggers the signed build, which attaches `app-release.apk`. Drop `--prerelease` for a stable release. Remote `origin` = `github.com/m-salehi-v/mrowser` (public — the update channel depends on
-unauthenticated access to its releases API). Locally, `keystore.properties` and `release.keystore` are gitignored.
+**Releasing (the update channel the installed app reads):** `ReleaseFetcher` polls
+`api.github.com/repos/qmsweb/mrowser/releases/latest`, and `ReleaseJson` accepts only a **stable**
+release (a prerelease is invisible to `/latest`) carrying **exactly one** `.apk` asset. So every
+change the user should receive in the app is: bump `versionCode` (must increase) + `versionName` in
+`app/build.gradle.kts` → `./gradlew test assembleRelease` → commit and push `main` → publish the
+release **from the local signed APK**:
+
+```bash
+gh release create vX.Y.Z -R qmsweb/mrowser --target main --title "…" --notes "…"
+gh release upload vX.Y.Z -R qmsweb/mrowser app/build/outputs/apk/release/app-release.apk
+```
+
+No `--prerelease`, and never upload a second APK (two assets make the updater refuse the release).
+`gh` must be told the repo (`-R qmsweb/mrowser`): a `gh repo set-default` pointing at the upstream
+fork parent answers 404 on writes.
+
+**Why locally, not CI:** this is a fork of `m-salehi-v/mrowser`, and its Actions have never run
+(`gh api repos/qmsweb/mrowser/actions/runs` → 0). The upstream `release-apk` job would sign with
+*its* keystore (`CN=mrowser`), which the installed Nova build (`CN=Madar Browser`) refuses to
+upgrade over. Build and upload locally so the signature matches what is on the TV. Locally,
+`keystore.properties` and `release.keystore` are gitignored.

@@ -461,9 +461,9 @@ class ChannelActivity : Activity() {
                 // stop handing URLs around and let the page play it, as the browser does.
                 val current = slots.firstOrNull { it.url == slot }
                 val videoId = current?.let { DailymotionLink.videoId(it.url) }
-                if (current != null && videoId != null) {
+                if (current != null) {
                     pageMode = true
-                    playInPage(current, videoId, 0L)
+                    playInPage(current, 0L)
                     return
                 }
                 val host = playingUrl?.let { android.net.Uri.parse(it).host }.orEmpty()
@@ -527,7 +527,7 @@ class ChannelActivity : Activity() {
             return
         }
         if (pageMode) {
-            playInPage(slot, videoId, offsetSeconds)
+            playInPage(slot, offsetSeconds)
             return
         }
         resolved[slot.url]?.let { start(it, offsetSeconds); return }
@@ -614,7 +614,7 @@ class ChannelActivity : Activity() {
      * path — the one that is known to work where every URL the native player asks for is refused.
      */
     @android.annotation.SuppressLint("SetJavaScriptEnabled")
-    private fun playInPage(slot: ChannelSlot, videoId: String, offsetSeconds: Long) {
+    private fun playInPage(slot: ChannelSlot, offsetSeconds: Long) {
         status.visibility = View.GONE
         player?.pause()
         playerView.visibility = View.INVISIBLE
@@ -650,7 +650,9 @@ class ChannelActivity : Activity() {
         }
         if (view.tag != slot.url) {
             view.tag = slot.url
-            view.loadUrl(EMBED_PREFIX + videoId + EMBED_PLAY)
+            // The watch page is what the browser itself plays here; the embed refuses to build a
+            // player for some of these episodes and leaves the page without a <video> at all.
+            view.loadUrl(slot.url)
         }
         showHud(root)
         seekPage(liveOffset(offsetSeconds), PAGE_SEEK_TRIES)
@@ -700,9 +702,25 @@ class ChannelActivity : Activity() {
         if (pageMode && tries > 0) {
             val script = """
                 (function (t) {
+                  // A consent wall or a poster overlay stops the player from existing at all.
+                  try {
+                    var btns = document.querySelectorAll('button');
+                    for (var i = 0; i < btns.length; i++) {
+                      var s = (btns[i].innerText || '').trim();
+                      if (s.indexOf('Accept') === 0 || s.indexOf('Agree') === 0 ||
+                          s.indexOf('قبول') === 0 || s.indexOf('موافق') === 0) {
+                        try { btns[i].click(); } catch (e) {}
+                        break;
+                      }
+                    }
+                  } catch (e) {}
                   try {
                     var v = document.querySelector('video');
-                    if (!v) return 0;
+                    if (!v) {
+                      var pl = document.querySelector('[class*="play"], [aria-label*="lay"], [data-testid*="play"]');
+                      if (pl) { try { pl.click(); } catch (e) {} }
+                      return 0;
+                    }
                     try { v.muted = false; } catch (e) {}
                     if (isFinite(t) && Math.abs(v.currentTime - t) > 5) { v.currentTime = t; }
                     if (v.paused) { var p = v.play(); if (p && p.catch) p.catch(function () {}); }
@@ -1029,8 +1047,11 @@ class ChannelActivity : Activity() {
               try {
                 var vs = document.querySelectorAll('video');
                 var v = vs[0];
-                if (!v) return 'لا عنصر video (' + vs.length + ')';
-                return 'v=' + vs.length + ' rs=' + v.readyState + ' t=' + Math.round(v.currentTime || 0) +
+                var frames = document.querySelectorAll('iframe').length;
+                var body = (document.body ? (document.body.innerText || '') : '').replace(/\s+/g, ' ').slice(0, 90);
+                var head = (document.title || '') + ' | frames=' + frames + ' | ';
+                if (!v) return head + 'لا video | ' + body;
+                return head + 'v=' + vs.length + ' rs=' + v.readyState + ' t=' + Math.round(v.currentTime || 0) +
                   ' paused=' + v.paused + ' err=' + (v.error ? v.error.code : '-') + ' net=' + v.networkState;
               } catch (e) { return 'js:' + e; }
             })()

@@ -181,7 +181,7 @@ class SniffingWebViewClient(
         val req = request ?: return null
         val url = req.url?.toString() ?: return null
         if (req.isForMainFrame) adBlocker.onMainFrameRequest(url)
-        sniffer.onRequest(url, req.requestHeaders.orEmpty(), req.isForMainFrame)
+        sniffer.onRequest(url, req.requestHeaders.orEmpty(), req.isForMainFrame, req.method)
         return adBlocker.intercept(req)
     }
 }

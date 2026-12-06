@@ -8,8 +8,11 @@ package com.nova.browser.stream
  * The script is self-contained and guarded by `window.__novaProbe`, so injecting it again on the
  * same document is a no-op. It reports only http(s) URLs (a `blob:`/`data:` URL is the page's own
  * memory, which the player cannot fetch) to [MediaBridge] under [BRIDGE], deduplicating inside the
- * page so a busy player does not flood the bridge. Everything is wrapped in try/catch: a broken
- * page script must never break the page.
+ * page so a busy player does not flood the bridge. A page that feeds a `MediaSource` — hls.js,
+ * dash.js, an encrypted embed like Mega — is reported as an `mse:` hint (see
+ * [MediaMimeType.MSE_PREFIX]) instead, so "plays in the page" is a state the app can name rather
+ * than a silent failure. Everything is wrapped in try/catch: a broken page script must never
+ * break the page.
  */
 object MediaProbe {
 
@@ -100,14 +103,40 @@ object MediaProbe {
               };
             } catch (e) {}
 
+            function reportBlob(value) {
+              try {
+                if (value && /^blob:/i.test(String(value))) report(location.href, 'mse:blob');
+              } catch (e) {}
+            }
+
+            // MediaSource (MSE): hls.js/dash.js/mpegts.js, and every player that decodes in
+            // memory (a Mega embed, an encrypted blob), append through addSourceBuffer. The data
+            // then never exists as a URL the native player could fetch, so the page is reported
+            // as MSE: a clear "this one plays in the page" instead of a silent "no stream".
+            try {
+              var MS = window.MediaSource || window.WebKitMediaSource;
+              if (MS && MS.prototype && typeof MS.prototype.addSourceBuffer === 'function') {
+                var nativeAddSourceBuffer = MS.prototype.addSourceBuffer;
+                MS.prototype.addSourceBuffer = function (mime) {
+                  try { report(location.href, 'mse:' + mime); } catch (e) {}
+                  return nativeAddSourceBuffer.apply(this, arguments);
+                };
+              }
+            } catch (e) {}
+
             function reportVideo(video) {
               try {
                 if (!video) return;
+                // A blob: source is the page's own buffer (MSE), not a fetchable file: mark the
+                // page as an in-page player rather than letting the URL filter drop it silently.
+                reportBlob(video.currentSrc);
+                reportBlob(video.src);
                 report(video.currentSrc, ELEMENT_HINT);
                 report(video.src, ELEMENT_HINT);
                 var sources = video.getElementsByTagName ? video.getElementsByTagName('source') : null;
                 if (sources) {
                   for (var i = 0; i < sources.length; i++) {
+                    try { reportBlob(sources[i].src); } catch (e) {}
                     try { report(sources[i].src, ELEMENT_HINT); } catch (e) {}
                   }
                 }

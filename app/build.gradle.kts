@@ -20,8 +20,8 @@ android {
         applicationId = "com.nova.browser"
         minSdk = 23
         targetSdk = 34
-        versionCode = 38
-        versionName = "2.7.0"
+        versionCode = 39
+        versionName = "2.8.0"
     }
 
     signingConfigs {
@@ -64,6 +64,7 @@ dependencies {
     implementation(libs.media3.exoplayer.dash)
     implementation(libs.media3.ui)
     implementation(libs.zxing.core)
+    implementation(libs.webkit)
     testImplementation(libs.junit)
     testImplementation(libs.json)
 }

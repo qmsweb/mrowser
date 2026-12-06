@@ -91,4 +91,14 @@ class MediaUrlClassifierTest {
         assertTrue(MediaUrlClassifier.isAdHost("https://googlesyndication.com/a"))
         assertFalse(MediaUrlClassifier.isAdHost("https://cdn.andrei-tarkovsky.net/a.m3u8"))
     }
+
+    @Test fun `recognises the older containers as whole files`() {
+        assertEquals(MediaKind.PROGRESSIVE, MediaUrlClassifier.classify("https://x.net/v/movie.avi"))
+        assertEquals(MediaKind.PROGRESSIVE, MediaUrlClassifier.classify("https://x.net/v/movie.wmv"))
+        assertEquals(MediaKind.PROGRESSIVE, MediaUrlClassifier.classify("https://x.net/v/episode.rmvb"))
+        assertEquals(MediaKind.PROGRESSIVE, MediaUrlClassifier.classify("https://x.net/v/solaris.m2ts"))
+        assertEquals(MediaKind.PROGRESSIVE, MediaUrlClassifier.classify("https://x.net/v/clip.3gp?sig=1"))
+        // The segment rules still win over the container list.
+        assertEquals(MediaKind.SEGMENT, MediaUrlClassifier.classify("https://x.net/v/chunk-0001.m4v"))
+    }
 }

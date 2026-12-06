@@ -27,6 +27,16 @@ class StreamSniffer(
     // The page's own title (WebChromeClient.onReceivedTitle), blank until the page reports one.
     @Volatile private var pageTitle: String = ""
 
+    // The page feeds a MediaSource: its video exists only in memory, so no handoff can happen.
+    // Kept per page so the UI can say why instead of showing a silent "no stream".
+    @Volatile private var mse = false
+
+    /**
+     * Extensionless URLs the page requested that the classifier had no opinion on — the raw
+     * material for [MediaHttpProbe], bounded by [MediaProbePolicy.MAX_SUSPECTS]. Cleared per page.
+     */
+    private val suspects = CopyOnWriteArrayList<StreamCandidate>()
+
     // onRequest runs on WebView worker threads, so announcing is gated per stream key rather than
     // per page: one HLS session requests a master playlist and then each variant's media playlist,
     // and only the first of those should open the player. (newSetFromMap rather than
@@ -55,7 +65,9 @@ class StreamSniffer(
     fun onPageStarted(url: String) {
         pageUrl = url
         pageTitle = ""
+        mse = false
         candidates.clear()
+        suspects.clear()
         announced.clear()
         lastAnnounceAt.set(0L)
         page.incrementAndGet()
@@ -85,16 +97,43 @@ class StreamSniffer(
     fun onHint(url: String, mime: String?) {
         if (url.isEmpty()) return
         val kind = MediaMimeType.kindOf(mime, url) ?: MediaUrlClassifier.classify(url)
+        if (kind == MediaUrlClassifier.MediaKind.MSE) {
+            mse = true
+            return
+        }
         if (kind !in COLLECTED) return
         collect(StreamCandidate(url, kind, seq.incrementAndGet()))
     }
 
     /**
+     * The page plays through a `MediaSource` (hls.js, dash.js, an encrypted blob embed) and no
+     * playable URL has been seen. The player cannot take such a stream: the page has to keep it.
+     */
+    fun usesMse(): Boolean = mse
+
+    /**
      * @param headers what the WebView reported sending for this request (Referer, Origin, …).
      * @param isForMainFrame a top-level navigation: a progressive file waits for its commit.
+     * @param method the request's HTTP method; an extensionless GET may be worth probing.
      */
-    fun onRequest(url: String, headers: Map<String, String> = emptyMap(), isForMainFrame: Boolean = false) {
+    fun onRequest(
+        url: String,
+        headers: Map<String, String> = emptyMap(),
+        isForMainFrame: Boolean = false,
+        method: String? = "GET"
+    ) {
         val kind = MediaUrlClassifier.classify(url)
+        if (kind == MediaUrlClassifier.MediaKind.OTHER) {
+            // Only a bounded, de-duplicated set: MediaHttpProbe asks the CDN later, once the page
+            // has finished and shown no stream of its own.
+            if (suspects.none { it.url == url } &&
+                suspects.size < MediaProbePolicy.MAX_SUSPECTS &&
+                MediaProbePolicy.isSuspect(url, method)
+            ) {
+                suspects.add(StreamCandidate(url, kind, seq.incrementAndGet(), headers))
+            }
+            return
+        }
         if (kind !in COLLECTED) return
         val candidate = StreamCandidate(url, kind, seq.incrementAndGet(), headers)
         if (isForMainFrame && kind == MediaUrlClassifier.MediaKind.PROGRESSIVE) {
@@ -202,6 +241,31 @@ class StreamSniffer(
             .sortedWith(compareBy<StreamCandidate>({ tier(it.kind) }, { it.seq }))
             .filter { seen.add(it.url) }
             .map { requestFor(it) }
+    }
+
+    /**
+     * The extensionless URLs worth probing, best first (no headers).
+     */
+    fun suspectUrls(): List<String> =
+        MediaProbePolicy.pick(suspects.sortedBy { it.seq }.map { it.url })
+
+    /**
+     * The extensionless URLs worth probing, best first, carrying the headers they were seen with
+     * (and the page's Cookie, via [requestFor]).
+     */
+    fun suspectRequests(): List<PlaybackRequest> {
+        val byUrl = suspects.associateBy { it.url }
+        return suspectUrls().mapNotNull { url -> byUrl[url]?.let { requestFor(it) } }
+    }
+
+    /**
+     * A probe worked out what an extensionless URL is. It joins the candidates as if the network
+     * had announced it, keeping the headers it was requested with.
+     */
+    fun onProbed(url: String, kind: MediaUrlClassifier.MediaKind) {
+        if (kind !in PLAYABLE) return
+        val headers = suspects.firstOrNull { it.url == url }?.headers.orEmpty()
+        collect(StreamCandidate(url, kind, seq.incrementAndGet(), headers))
     }
 
     private fun requestFor(candidate: StreamCandidate): PlaybackRequest {

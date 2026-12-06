@@ -184,4 +184,64 @@ class StreamSnifferTest {
         s.onRequest("https://cdn.net/master.m3u8?token=2")
         assertEquals(2, announced)
     }
+
+    @Test fun `an mse hint marks the page and is never handed off`() {
+        val s = sniffer()
+        s.onPageStarted("https://site.net/watch")
+        s.onHint("https://site.net/watch", "mse:video/mp4")
+        assertTrue(s.usesMse())
+        assertFalse(s.hasStream())
+        assertEquals(0, announced)
+    }
+
+    @Test fun `the mse mark does not survive into the next page`() {
+        val s = sniffer()
+        s.onPageStarted("https://site.net/watch")
+        s.onHint("https://site.net/watch", "mse:blob")
+        s.onPageStarted("https://site.net/other")
+        assertFalse(s.usesMse())
+    }
+
+    @Test fun `an extensionless get becomes a probe suspect`() {
+        val s = sniffer()
+        s.onPageStarted("https://site.net/watch")
+        s.onRequest("https://cdn.net/hls/8f3c", headers = mapOf("Referer" to "https://site.net/"))
+        assertEquals(listOf("https://cdn.net/hls/8f3c"), s.suspectUrls())
+        assertFalse(s.hasStream())
+    }
+
+    @Test fun `assets and non-get requests are never probe suspects`() {
+        val s = sniffer()
+        s.onPageStarted("https://site.net/watch")
+        s.onRequest("https://cdn.net/app.js")
+        s.onRequest("https://cdn.net/font.woff2")
+        s.onRequest("https://cdn.net/api/episode", method = "POST")
+        assertTrue(s.suspectUrls().isEmpty())
+    }
+
+    @Test fun `suspects do not survive into the next page`() {
+        val s = sniffer()
+        s.onPageStarted("https://site.net/watch")
+        s.onRequest("https://cdn.net/hls/8f3c")
+        s.onPageStarted("https://site.net/other")
+        assertTrue(s.suspectUrls().isEmpty())
+    }
+
+    @Test fun `a successful probe announces like a sniffed manifest`() {
+        val s = sniffer()
+        s.onPageStarted("https://site.net/watch")
+        s.onRequest("https://cdn.net/hls/8f3c")
+        s.onProbed("https://cdn.net/hls/8f3c", MediaUrlClassifier.MediaKind.MANIFEST_HLS)
+        assertEquals(1, announced)
+        assertTrue(s.hasStream())
+    }
+
+    @Test fun `a probe that finds a segment is ignored`() {
+        val s = sniffer()
+        s.onPageStarted("https://site.net/watch")
+        s.onRequest("https://cdn.net/hls/8f3c")
+        s.onProbed("https://cdn.net/hls/8f3c", MediaUrlClassifier.MediaKind.SEGMENT)
+        assertEquals(0, announced)
+        assertFalse(s.hasStream())
+    }
 }

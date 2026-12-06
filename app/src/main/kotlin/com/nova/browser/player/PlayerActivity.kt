@@ -32,7 +32,10 @@ import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.ui.PlayerView
 import androidx.media3.ui.SubtitleView
@@ -192,9 +195,27 @@ class PlayerActivity : Activity() {
             } else {
                 dataSourceFactory
             }
-        val exo = ExoPlayer.Builder(this)
+        // A short retry policy on the source, before the player gives up on a segment: a flaky
+        // CDN edge (one dropped segment) should not end the movie. The header retry below is a
+        // separate, earlier step.
+        val mediaSourceFactory = DefaultMediaSourceFactory(sourceFactory)
+            .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(LOAD_RETRIES))
+        // Many cheap TV boxes expose only a few hardware decoders. Without fallback a stream the
+        // box could decode in software is reported as "unsupported format" instead.
+        val renderers = DefaultRenderersFactory(this)
+            .setEnableDecoderFallback(true)
+        val exo = ExoPlayer.Builder(this, renderers)
             .setTrackSelector(DefaultTrackSelector(this))
-            .setMediaSourceFactory(DefaultMediaSourceFactory(sourceFactory))
+            .setMediaSourceFactory(mediaSourceFactory)
+            .setLoadControl(
+                DefaultLoadControl.Builder()
+                    // HLS live edges and slow segment hosts stall on the defaults; a deeper
+                    // buffer trades a little memory for fewer rebuffers on a TV stick.
+                    .setBufferDurationsMs(
+                        BUFFER_MIN_MS, BUFFER_MAX_MS, BUFFER_PLAYBACK_MS, BUFFER_REBUFFER_MS
+                    )
+                    .build()
+            )
             .build()
         player = exo
         view.player = exo
@@ -433,7 +454,14 @@ class PlayerActivity : Activity() {
             status
         )
         if (!retry) {
-            showPlaybackError(error)
+            // The page offered other sources: try the next one before telling the user. Each
+            // alternative carries the ones after it, so the chain is finite.
+            if (alternatives.isNotEmpty()) {
+                Log.i(TAG, "stream failed (${error.errorCodeName}); trying the page's next source")
+                openAlternative(startMs = if (live) 0L else player?.currentPosition ?: 0L)
+            } else {
+                showPlaybackError(error)
+            }
             return
         }
         Log.i(TAG, "attempt $attempt failed with HTTP $status; retrying with the full header set")
@@ -533,7 +561,7 @@ class PlayerActivity : Activity() {
         p.playWhenReady = true
     }
 
-    private fun openAlternative() {
+    private fun openAlternative(startMs: Long = 0L) {
         val next = alternatives.firstOrNull() ?: return
         val rest = alternatives.drop(1)
         val intent = Intent(this, PlayerActivity::class.java)
@@ -541,6 +569,8 @@ class PlayerActivity : Activity() {
         if (rest.isNotEmpty()) {
             intent.putExtra(EXTRA_ALTERNATIVES, rest.map { it.toJson() }.toTypedArray())
         }
+        // A mid-stream failure keeps its place; a stream that never got a timeline has none.
+        if (startMs > 0) intent.putExtra(EXTRA_START_MS, startMs)
         startActivity(intent)
         finish()
     }
@@ -651,6 +681,12 @@ class PlayerActivity : Activity() {
         private const val STEP_MS = 500L
         private const val CONNECT_TIMEOUT_MS = 15_000
         private const val READ_TIMEOUT_MS = 15_000
+        private const val LOAD_RETRIES = 3
+        // Buffer: at least 15s loaded, up to 60s, start after 2s, refill after a stall to 4s.
+        private const val BUFFER_MIN_MS = 15_000
+        private const val BUFFER_MAX_MS = 60_000
+        private const val BUFFER_PLAYBACK_MS = 2_000
+        private const val BUFFER_REBUFFER_MS = 4_000
         private const val MAX_ERROR_CAUSE_DEPTH = 10
         private const val TAG = "PlayerActivity"
 

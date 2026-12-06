@@ -5,7 +5,12 @@ import com.nova.browser.web.UrlHost
 /** Pure classification of a network URL by media role. */
 object MediaUrlClassifier {
 
-    enum class MediaKind { MANIFEST_HLS, MANIFEST_DASH, PROGRESSIVE, SUBTITLE, SEGMENT, OTHER }
+    /**
+     * [MSE] never comes from a URL: it is the hint [MediaProbe] sends when the page appends to a
+     * `MediaSource` (hls.js/dash.js, or an encrypted blob player). Such a stream has no URL the
+     * native player could fetch, so it is reported rather than handed off.
+     */
+    enum class MediaKind { MANIFEST_HLS, MANIFEST_DASH, PROGRESSIVE, SUBTITLE, SEGMENT, MSE, OTHER }
 
     private val AD_HOSTS = setOf(
         "doubleclick.net", "googlesyndication.com", "google-analytics.com",
@@ -13,7 +18,16 @@ object MediaUrlClassifier {
         "imasdk.googleapis.com", "amazon-adsystem.com", "adnxs.com", "scorecardresearch.com"
     )
 
-    private val PROGRESSIVE_EXTENSIONS = listOf(".mp4", ".m4v", ".webm", ".mkv", ".flv")
+    /**
+     * Whole-file containers. The list is about *recognition*: a file the sniffer cannot name is
+     * never offered at all, so `.avi`/`.wmv`/`.rmvb` are collected even though media3 cannot
+     * decode them — the player then says which format failed instead of nothing happening.
+     */
+    private val PROGRESSIVE_EXTENSIONS = listOf(
+        ".mp4", ".m4v", ".webm", ".mkv", ".flv",
+        ".avi", ".wmv", ".asf", ".mov", ".rmvb", ".rm",
+        ".m2ts", ".mts", ".ogv", ".3gp", ".mpg", ".mpeg"
+    )
 
     /** Filename words that mark a piece of a stream rather than a whole file. */
     private val SEGMENT_WORDS = setOf("init", "dashinit", "seg", "segment", "chunk", "frag", "fragment")

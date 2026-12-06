@@ -25,7 +25,16 @@ object MediaMimeType {
         "video/webm",
         "video/x-matroska",
         "video/quicktime",
-        "video/x-flv"
+        "video/x-flv",
+        // Containers the player may not decode (AVI/WMV), recognised so the failure can be
+        // reported as a format problem instead of the URL looking like nothing at all.
+        "video/x-msvideo",
+        "video/avi",
+        "video/x-ms-wmv",
+        "video/x-ms-asf",
+        "video/3gpp",
+        "video/ogg",
+        "video/mpeg"
     )
 
     private val SEGMENT_MIMES = setOf("video/mp2t", "video/iso.segment")
@@ -37,6 +46,13 @@ object MediaMimeType {
      * than the segment it would look like from the network alone.
      */
     const val ELEMENT_HINT = "video/x-nova-element"
+
+    /**
+     * The marker prefix [MediaProbe] sends for a page that feeds a `MediaSource`. The part after
+     * the colon is the source buffer's MIME (`mse:video/mp4`), or `blob` for a `<video>` whose
+     * source is a blob URL — either way the data never exists as a URL the player could fetch.
+     */
+    const val MSE_PREFIX = "mse:"
 
     /** Marker words that make an extensionless URL segment-ish (fMP4/DASH parts). */
     private val SEGMENT_MARKER =
@@ -62,6 +78,7 @@ object MediaMimeType {
         val type = mime?.substringBefore(';')?.trim()?.lowercase() ?: return null
         val byUrl = url?.let { MediaUrlClassifier.classify(it) }
         return when {
+            type.startsWith(MSE_PREFIX) -> MediaKind.MSE
             type in HLS_MIMES -> MediaKind.MANIFEST_HLS
             type == "application/dash+xml" -> MediaKind.MANIFEST_DASH
             type in SEGMENT_MIMES -> MediaKind.SEGMENT

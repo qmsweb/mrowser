@@ -81,4 +81,16 @@ class MediaMimeTypeTest {
         assertNull(MediaMimeType.kindOf(null, "https://x.net/master.m3u8"))
         assertNull(MediaMimeType.kindOf(""))
     }
+
+    @Test fun `an mse hint is its own kind, not a mime`() {
+        assertEquals(MediaKind.MSE, MediaMimeType.kindOf("mse:video/mp4"))
+        assertEquals(MediaKind.MSE, MediaMimeType.kindOf("mse:blob", "https://x.net/watch"))
+        assertEquals(MediaKind.MSE, MediaMimeType.kindOf("MSE:AUDIO/MP4"))
+    }
+
+    @Test fun `recognises the older containers the player cannot decode`() {
+        assertEquals(MediaKind.PROGRESSIVE, MediaMimeType.kindOf("video/x-msvideo", "https://x.net/v/movie.avi"))
+        assertEquals(MediaKind.PROGRESSIVE, MediaMimeType.kindOf("video/x-ms-wmv", "https://x.net/v/movie.wmv"))
+        assertEquals(MediaKind.PROGRESSIVE, MediaMimeType.kindOf("video/3gpp", "https://x.net/v/clip.3gp"))
+    }
 }

@@ -19,6 +19,7 @@ import android.text.SpannableString
 import android.text.Spanned
 import android.text.TextWatcher
 import android.text.style.ForegroundColorSpan
+import android.util.Log
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
@@ -39,8 +40,12 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import java.io.File
+import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import com.nova.browser.adblock.AdBlocker
 import com.nova.browser.catalog.Channel
 import com.nova.browser.catalog.ChannelFetcher
@@ -90,6 +95,7 @@ import com.nova.browser.remote.RemoteLink
 import com.nova.browser.remote.RemoteLinkDialog
 import com.nova.browser.remote.RemoteLinkHost
 import com.nova.browser.stream.MediaBridge
+import com.nova.browser.stream.MediaHttpProbe
 import com.nova.browser.stream.MediaProbe
 import com.nova.browser.stream.PlaybackRequest
 import com.nova.browser.stream.SniffingWebViewClient
@@ -164,6 +170,12 @@ class MainActivity : Activity() {
     private lateinit var downloadsButton: DownloadsButton
     private lateinit var pageMenu: PageMenu
     private lateinit var mediaBridge: MediaBridge
+
+    // Extensionless-URL probing (MediaHttpProbe): one batch per page, off the UI thread.
+    private val httpProbe = MediaHttpProbe()
+    private val probeSeen: MutableSet<String> =
+        Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
+    private var probeToken = 0
 
     /** The on-screen controls for the page's own player (pagePlayback / HTML5 fullscreen). */
     private lateinit var pageControls: LinearLayout
@@ -490,6 +502,7 @@ class MainActivity : Activity() {
         // the first load, so a page that fetches its manifest immediately is still covered.
         mediaBridge = MediaBridge(sniffer)
         webView.addJavascriptInterface(mediaBridge, MediaProbe.BRIDGE)
+        installDocumentStartProbe()
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) registerServiceWorkerClient()
 
@@ -525,6 +538,9 @@ class MainActivity : Activity() {
                 downloadOffers.reset()
                 pageMenu.onNavigate(url)
                 switchUserAgentLate(url)
+                // A probe batch belongs to the page that started it.
+                probeToken++
+                probeSeen.clear()
                 // Best effort: the new document may not exist yet. Commit and finish apply it again.
                 applyZoomFor(url)
             },
@@ -537,6 +553,7 @@ class MainActivity : Activity() {
                     // Sites that build their player a beat after the load event: the probe stays
                     // installed either way, this only covers a document that was replaced under it.
                     uiHandler.postDelayed({ injectMediaProbe() }, PROBE_LATE_DELAY_MS)
+                    scheduleStreamProbe()
                     // A stream found while the chip was suppressed (the page's own player was in
                     // front) still deserves its chip once the page is back.
                     if (sniffer.hasStream()) showChip()
@@ -1740,6 +1757,12 @@ class MainActivity : Activity() {
     private fun playFromChip() {
         val request = sniffer.bestRequest()
         if (request == null) {
+            // The page feeds a MediaSource and nothing fetchable was found: the stream exists
+            // only inside the page's own player, so say so instead of failing silently.
+            if (sniffer.usesMse()) {
+                Toast.makeText(this, R.string.stream_plays_in_page, Toast.LENGTH_LONG).show()
+                return
+            }
             injectMediaProbe()
             uiHandler.postDelayed({
                 if (!isDestroyed && !webViewGone) handoff.play()
@@ -1754,6 +1777,63 @@ class MainActivity : Activity() {
     private fun injectMediaProbe() {
         if (isDestroyed || webViewGone) return
         webView.evaluateJavascript(MediaProbe.script(), null)
+    }
+
+    /**
+     * Install [MediaProbe] before any of the document's own scripts run, so a player that builds
+     * itself during parsing (long before `onPageFinished`, and often before `onPageCommitVisible`)
+     * is covered. `addDocumentStartJavaScript` also bypasses CSP, which `evaluateJavascript`
+     * cannot; the injected copy keeps its own `__novaProbe` guard, so the late injections that
+     * remain as a fallback for older WebViews are no-ops.
+     */
+    private fun installDocumentStartProbe() {
+        try {
+            if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
+            WebViewCompat.addDocumentStartJavaScript(webView, MediaProbe.script(), setOf("*"))
+        } catch (e: Throwable) {
+            // A WebView provider without the feature: the load-time injections still run.
+            Log.w(TAG, "document-start media probe unavailable", e)
+        }
+    }
+
+    /**
+     * Probes the page's extensionless URLs once it has finished and shown no stream of its own.
+     * A modern CDN serves a manifest from `/hls/8f3c…?token=…` — no extension to classify and no
+     * Content-Type on the request — so neither the network sniffer nor the page probe can name
+     * it. Bounded to [MediaProbePolicy.MAX_PROBES] URLs per page, each probed once, off the UI
+     * thread, and dropped if the page changed in the meantime.
+     */
+    private fun scheduleStreamProbe() {
+        val token = ++probeToken
+        if (!isWebUrl(webView.url.orEmpty())) return
+        uiHandler.postDelayed({
+            if (isDestroyed || webViewGone || token != probeToken) return@postDelayed
+            if (sniffer.hasStream()) return@postDelayed
+            val batch = sniffer.suspectRequests().filter { probeSeen.add(it.url) }
+            if (batch.isNotEmpty()) probeBatch(batch, token)
+        }, STREAM_PROBE_DELAY_MS)
+    }
+
+    private fun probeBatch(batch: List<PlaybackRequest>, token: Int) {
+        val pool = Executors.newFixedThreadPool(minOf(batch.size, PROBE_THREADS))
+        batch.forEach { request ->
+            pool.execute {
+                val kind = try {
+                    httpProbe.probe(request.url, request.headers)
+                } catch (e: Exception) {
+                    Log.d(TAG, "probe of ${request.url} failed", e)
+                    null
+                } ?: return@execute
+                uiHandler.post {
+                    if (isDestroyed || token != probeToken) return@post
+                    // A hit joins the candidates exactly like a sniffed request, so it gets the
+                    // chip (and the automatic handoff, when that setting is on).
+                    sniffer.onProbed(request.url, kind)
+                    showChip()
+                }
+            }
+        }
+        pool.shutdown()
     }
 
     private fun isFavorite(url: String): Boolean = favorites.findAll().any { it.url == url }
@@ -2084,8 +2164,11 @@ class MainActivity : Activity() {
     }
 
     companion object {
+        private const val TAG = "MainActivity"
         private const val CHIP_TIMEOUT_MS = 45_000L
         private const val PROBE_LATE_DELAY_MS = 2_500L
+        private const val STREAM_PROBE_DELAY_MS = 3_000L
+        private const val PROBE_THREADS = 3
         private const val CHIP_DONE_MS = 5_000L
         private const val PAGE_PLAYBACK_SUPPRESS_MS = 6_000L
         private const val PAGE_CONTROLS_TIMEOUT_MS = 7_000L

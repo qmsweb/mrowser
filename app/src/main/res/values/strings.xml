@@ -246,6 +246,7 @@
     <!-- Text produced by the pure formatters (download rows, relative times, subtitle labels). -->
     <string name="player_stream_error">خطأ في البث — العودة إلى مشغل الويب</string>
     <string name="no_stream_detected">لم يُكتشف بث بعد</string>
+    <string name="stream_plays_in_page">هذا البث يعمل داخل الصفحة نفسها، ولا رابط منه يمكن تسليمه للمشغل</string>
     <string name="ad_block_domains">%1$s نطاقًا · </string>
 
     <string name="download_starting">جارٍ البدء…</string>

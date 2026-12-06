@@ -15,7 +15,10 @@ object MediaUrlClassifier {
     private val AD_HOSTS = setOf(
         "doubleclick.net", "googlesyndication.com", "google-analytics.com",
         "googletagmanager.com", "googleadservices.com", "adservice.google.com",
-        "imasdk.googleapis.com", "amazon-adsystem.com", "adnxs.com", "scorecardresearch.com"
+        "imasdk.googleapis.com", "amazon-adsystem.com", "adnxs.com", "scorecardresearch.com",
+        // Dailymotion's own ad delivery: its player asks for an ad manifest before the episode,
+        // and that host is unreachable on some networks — taking it meant a 20-second timeout.
+        "dmxleo.dailymotion.com"
     )
 
     /**

@@ -108,6 +108,13 @@ class ChannelActivity : Activity() {
     private val resolved = HashMap<String, String>()
     private var resolving: String? = null
 
+    /** The URL the player was last handed, so a failure can name the host it could not reach. */
+    private var playingUrl: String? = null
+
+    /** Headers the page itself sent for the stream it named, replayed on the player's requests. */
+    private val headersByUrl = HashMap<String, Map<String, String>>()
+    private var streamHeaders: Map<String, String> = emptyMap()
+
     /**
      * Slots whose manifest came from the metadata endpoint — the cheap path, tried first. When one
      * of them fails to play, the whole channel switches to the browser path: a page that mints its
@@ -116,6 +123,14 @@ class ChannelActivity : Activity() {
     private val fromMetadata = HashSet<String>()
     private var browserOnly = false
     private var browser: HiddenStreamBrowser? = null
+
+    /**
+     * Last resort: the page is played **as the page**, in a WebView over the player. The browser
+     * already plays these episodes; when the CDN refuses every URL a native player can fetch, this
+     * is what a channel can honestly fall back to.
+     */
+    private var pageMode = false
+    private var pagePlayer: android.webkit.WebView? = null
 
     private val handler = Handler(Looper.getMainLooper())
     // "3:53م": English digits, no seconds, and the Arabic half-day marker right against them.
@@ -417,7 +432,7 @@ class ChannelActivity : Activity() {
         // referer ride along on every manifest and segment, and on nothing else.
         val tagged = ResolvingDataSource.Factory(base) { spec ->
             if (DailymotionLink.isCdnHost(spec.uri.toString())) {
-                spec.withRequestHeaders(DailymotionLink.requestHeaders())
+                spec.withRequestHeaders(DailymotionLink.requestHeaders() + streamHeaders)
             } else {
                 spec
             }
@@ -438,7 +453,17 @@ class ChannelActivity : Activity() {
                     syncSchedule(force = true)
                     return
                 }
-                showStatus(getString(R.string.channel_error_code, error.errorCode), retry = true)
+                // Even the page's own stream URL was refused (a 403 or a malformed manifest):
+                // stop handing URLs around and let the page play it, as the browser does.
+                val current = slots.firstOrNull { it.url == slot }
+                val videoId = current?.let { DailymotionLink.videoId(it.url) }
+                if (current != null && videoId != null) {
+                    pageMode = true
+                    playInPage(current, videoId, 0L)
+                    return
+                }
+                val host = playingUrl?.let { android.net.Uri.parse(it).host }.orEmpty()
+                showStatus(getString(R.string.channel_error_code, error.errorCode, host), retry = true)
             }
 
             // A clip shorter than its slot runs out mid-programme: a real channel would still be
@@ -494,6 +519,10 @@ class ChannelActivity : Activity() {
         val videoId = DailymotionLink.videoId(slot.url)
         if (videoId == null) {
             start(slot.url, offsetSeconds)
+            return
+        }
+        if (pageMode) {
+            playInPage(slot, videoId, offsetSeconds)
             return
         }
         resolved[slot.url]?.let { start(it, offsetSeconds); return }
@@ -559,11 +588,80 @@ class ChannelActivity : Activity() {
         }
     }
 
-    private fun useBrowserStream(slot: ChannelSlot, stream: String, offsetSeconds: Long) {
+    private fun useBrowserStream(slot: ChannelSlot, stream: PageStream, offsetSeconds: Long) {
         resolving = null
-        resolved[slot.url] = stream
+        resolved[slot.url] = stream.url
+        headersByUrl[stream.url] = replayable(stream.headers)
         if (onAirUrl != slot.url) return
-        play(stream, offsetSeconds)
+        play(stream.url, offsetSeconds)
+    }
+
+    /**
+     * Only the two headers a CDN gates on are replayed: a page's own `Cookie` or signing headers
+     * are per-request and would be stale by the player's next request (see PlaybackHeaders).
+     */
+    private fun replayable(headers: Map<String, String>): Map<String, String> =
+        headers.filterKeys { it.equals("Referer", true) || it.equals("Origin", true) }
+
+    /**
+     * Plays the episode **in the page**: the embed is loaded over the channel picture, unmuted, and
+     * moved to the broadcast position as soon as its `<video>` exists. This is the browser's own
+     * path — the one that is known to work where every URL the native player asks for is refused.
+     */
+    @android.annotation.SuppressLint("SetJavaScriptEnabled")
+    private fun playInPage(slot: ChannelSlot, videoId: String, offsetSeconds: Long) {
+        status.visibility = View.GONE
+        player?.pause()
+        playerView.visibility = View.INVISIBLE
+        val root = findViewById<FrameLayout>(R.id.channelRoot)
+        val view = pagePlayer ?: android.webkit.WebView(this).apply {
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.mediaPlaybackRequiresUserGesture = false
+            settings.userAgentString = DesktopUserAgent.CLEAN_CHROME
+            setBackgroundColor(android.graphics.Color.BLACK)
+        }.also {
+            pagePlayer = it
+            root.addView(
+                it,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
+                )
+            )
+        }
+        if (view.tag != slot.url) {
+            view.tag = slot.url
+            view.loadUrl(EMBED_PREFIX + videoId + EMBED_PLAY)
+        }
+        seekPage(liveOffset(offsetSeconds), PAGE_SEEK_TRIES)
+    }
+
+    /** Where the broadcast is now, for a player that has to be moved to it by hand. */
+    private fun liveOffset(fallback: Long): Long {
+        val now = Calendar.getInstance()
+        val minute = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE)
+        return ChannelLive.playing(slots, minute, now.get(Calendar.SECOND))?.offsetSeconds ?: fallback
+    }
+
+    /** Moves the page's own `<video>` to the broadcast position, retrying while it boots. */
+    private fun seekPage(offsetSeconds: Long, tries: Int) {
+        val view = pagePlayer ?: return
+        if (pageMode && tries > 0) {
+            val script = """
+                (function (t) {
+                  try {
+                    var v = document.querySelector('video');
+                    if (!v) return 0;
+                    try { v.muted = false; } catch (e) {}
+                    if (isFinite(t) && Math.abs(v.currentTime - t) > 5) { v.currentTime = t; }
+                    if (v.paused) { var p = v.play(); if (p && p.catch) p.catch(function () {}); }
+                    return 1;
+                  } catch (e) { return -1; }
+                })(""" + offsetSeconds + ")"
+            view.evaluateJavascript(script, null)
+            handler.postDelayed({ seekPage(offsetSeconds, tries - 1) }, PAGE_SEEK_MS)
+        }
     }
 
     /** Plays [url] at the live position the clock gives, and clears the loading message. */
@@ -578,6 +676,8 @@ class ChannelActivity : Activity() {
 
     /** Hands one URL to the player at the broadcast position, replacing whatever was on. */
     private fun start(url: String, offsetSeconds: Long) {
+        playingUrl = url
+        streamHeaders = headersByUrl[url].orEmpty()
         val exo = player ?: return
         val item = MediaItem.Builder().setUri(url).build()
         exo.setMediaItem(item, offsetSeconds * 1000L)
@@ -840,6 +940,11 @@ class ChannelActivity : Activity() {
         newsTicker.stop()
         browser?.cancel()
         browser = null
+        pagePlayer?.let { view ->
+            (view.parent as? android.view.ViewGroup)?.removeView(view)
+            view.destroy()
+        }
+        pagePlayer = null
         playerView.player = null
         player?.release()
         player = null
@@ -853,6 +958,9 @@ class ChannelActivity : Activity() {
         /** The embed player, which is what asks for a stream without a watch page's furniture. */
         private const val EMBED_PREFIX = "https://www.dailymotion.com/embed/video/"
         private const val EMBED_QUERY = "?autoplay=1&mute=1"
+        private const val EMBED_PLAY = "?autoplay=1&mute=0"
+        private const val PAGE_SEEK_MS = 2_000L
+        private const val PAGE_SEEK_TRIES = 15
         private const val TICK_MS = 1_000L
 
         /** How often the channel file is re-read while the channel plays: an edit lands within it. */

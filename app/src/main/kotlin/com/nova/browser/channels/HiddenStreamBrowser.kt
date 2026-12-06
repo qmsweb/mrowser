@@ -12,15 +12,20 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import com.nova.browser.stream.MediaUrlClassifier
+import com.nova.browser.stream.StreamCandidate
+import com.nova.browser.stream.StreamCandidateSelector
 import com.nova.browser.web.DesktopUserAgent
+
+/** A stream the page named, with the request headers the page itself sent for it. */
+data class PageStream(val url: String, val headers: Map<String, String>)
 
 /**
  * Resolves a watch page into a stream URL by playing it in a WebView and watching what it requests.
  *
  * A page like `dailymotion.com/video/<id>` mints a signed manifest URL for the session that loads
- * it, and its CDN refuses that URL from a colder client. Loading the page and taking the manifest
- * it asks for reproduces the browser exactly — the same cookies, the same User-Agent, the same
- * request order — which is the path the browser itself already plays.
+ * it, and its CDN refuses the same URL from a colder client — a retry that carries the page's own
+ * request headers is what makes the hand-off work. Loading the page and taking the manifest it asks
+ * for reproduces the browser exactly: same cookies, same User-Agent, same request order.
  *
  * The view is attached **inside the caller's own window, under its picture**: a detached WebView is
  * a hidden document, and a player that sees `document.hidden` never starts, so no manifest is ever
@@ -33,9 +38,10 @@ class HiddenStreamBrowser(private val context: Context) {
     private var host: ViewGroup? = null
     private var finished = false
 
-    @Volatile
-    private var fallback: String? = null
-    private var onResult: (String?) -> Unit = {}
+    /** Every URL the page has named so far: the best one is chosen, not the first one. */
+    private val candidates = ArrayList<StreamCandidate>()
+    private var seq = 0
+    private var onResult: (PageStream?) -> Unit = {}
     private val handler = Handler(Looper.getMainLooper())
 
     private val muteTick = object : Runnable {
@@ -62,25 +68,26 @@ class HiddenStreamBrowser(private val context: Context) {
     private class Bridge(private val owner: HiddenStreamBrowser) {
         @JavascriptInterface
         fun report(url: String) {
-            owner.offer(url)
+            owner.offer(url, emptyMap())
         }
     }
 
     /**
-     * Loads [pageUrl] under everything else in [parent] and calls [onResult] once with a stream URL
-     * or null. Main thread only.
+     * Loads [pageUrl] under everything else in [parent] and calls [onResult] once with a stream or
+     * null. Main thread only.
      */
     @SuppressLint("SetJavaScriptEnabled")
     fun resolve(
         pageUrl: String,
         parent: ViewGroup,
         timeoutMs: Long = TIMEOUT_MS,
-        onResult: (String?) -> Unit
+        onResult: (PageStream?) -> Unit
     ) {
         cancel()
         this.onResult = onResult
         finished = false
-        fallback = null
+        synchronized(candidates) { candidates.clear() }
+        seq = 0
         host = parent
         val view = WebView(context).apply {
             settings.javaScriptEnabled = true
@@ -92,7 +99,8 @@ class HiddenStreamBrowser(private val context: Context) {
                     view: WebView?,
                     request: WebResourceRequest?
                 ): WebResourceResponse? {
-                    request?.url?.toString()?.let { offer(it) }
+                    val url = request?.url?.toString()
+                    if (url != null) offer(url, request.requestHeaders.orEmpty())
                     return null
                 }
 
@@ -123,28 +131,38 @@ class HiddenStreamBrowser(private val context: Context) {
      * A manifest is what the player wants; anything else is kept only as a last resort. Called
      * from the WebView's own network thread, so the teardown is posted back to the main one.
      */
-    private fun offer(url: String) {
+    private fun offer(url: String, headers: Map<String, String>) {
         if (finished) return
-        when (MediaUrlClassifier.classify(url)) {
-            MediaUrlClassifier.MediaKind.MANIFEST_HLS -> handler.post { finish(url) }
-            MediaUrlClassifier.MediaKind.MANIFEST_DASH,
-            MediaUrlClassifier.MediaKind.PROGRESSIVE -> if (fallback == null) fallback = url
-            else -> Unit
+        val kind = MediaUrlClassifier.classify(url)
+        if (kind != MediaUrlClassifier.MediaKind.MANIFEST_HLS &&
+            kind != MediaUrlClassifier.MediaKind.MANIFEST_DASH &&
+            kind != MediaUrlClassifier.MediaKind.PROGRESSIVE
+        ) {
+            return
+        }
+        // The player asks for its ad manifest first, and that host is of no use to a native
+        // player: taking it handed the player a URL that could only fail.
+        if (MediaUrlClassifier.isAdHost(url)) return
+        val candidate = StreamCandidate(url, kind, seq++, headers)
+        synchronized(candidates) { candidates += candidate }
+        if (kind == MediaUrlClassifier.MediaKind.MANIFEST_HLS) {
+            handler.post { finish(candidate) }
         }
     }
 
-    private fun finish(url: String?) {
+    private fun finish(candidate: StreamCandidate?) {
         if (finished) return
         finished = true
         handler.removeCallbacks(muteTick)
         handler.removeCallbacks(scanTick)
         handler.removeCallbacks(timeout)
-        val answer = url ?: fallback
+        val best = candidate
+            ?: synchronized(candidates) { StreamCandidateSelector.selectBest(candidates) }
         val callback = onResult
         onResult = {}
         destroy()
-        if (answer == null) Log.w(TAG, "no stream named by the page")
-        callback(answer)
+        if (best == null) Log.w(TAG, "no stream named by the page")
+        callback(best?.let { PageStream(it.url, it.headers) })
     }
 
     fun cancel() {
@@ -176,6 +194,5 @@ class HiddenStreamBrowser(private val context: Context) {
         const val MUTE_MS = 400L
         const val SCAN_MS = 2_000L
         const val BRIDGE = "NovaStream"
-
     }
 }

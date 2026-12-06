@@ -1298,8 +1298,35 @@ class MainActivity : Activity() {
         channelsFromHome = fromHome
         hideAllOverlays()
         channelsView.show()
-        channelRepo.load { list -> channelsView.render(list?.channels.orEmpty()) }
+        channelRepo.load { list -> showLineup(list?.channels.orEmpty()) }
+        // Opening this page is the user asking for the newest lineup: refresh past a short
+        // throttle, so a newly published channel is not hidden for the rest of the hour.
+        if (System.currentTimeMillis() - channelRepo.lastRefreshAt() > REFRESH_ON_OPEN_MS) {
+            channelRepo.refreshNow { list -> showLineup(list?.channels.orEmpty()) }
+        }
         refreshDownloadChip()
+    }
+
+    private fun showLineup(list: List<Channel>) {
+        if (isFinishing || isDestroyed) return
+        channelsView.render(list)
+        channelsView.showStatus(lineupStatus(list.size))
+    }
+
+    /**
+     * What the page says about its own list: how many channels and how old they are. A failed
+     * refresh is named rather than hidden — a stale tile is otherwise indistinguishable from a
+     * channel that was deleted.
+     */
+    private fun lineupStatus(count: Int): String {
+        val at = channelRepo.lastRefreshAt()
+        if (at <= 0L) return getString(R.string.channels_status_never, count)
+        val time = android.text.format.DateFormat.getTimeFormat(this).format(java.util.Date(at))
+        return if (channelRepo.lastFetchFailed()) {
+            getString(R.string.channels_status_stale, count, time)
+        } else {
+            getString(R.string.channels_status_fresh, count, time)
+        }
     }
 
     /** A tile was chosen: its own activity plays the channel by the wall clock. */
@@ -2251,6 +2278,9 @@ class MainActivity : Activity() {
     companion object {
         private const val TAG = "MainActivity"
         private const val CHIP_TIMEOUT_MS = 45_000L
+
+        /** Opening the channels page refreshes the lineup unless it was refreshed this recently. */
+        private const val REFRESH_ON_OPEN_MS = 5 * 60 * 1000L
         private const val PROBE_LATE_DELAY_MS = 2_500L
         private const val STREAM_PROBE_DELAY_MS = 3_000L
         private const val HARVEST_GRACE_MS = 800L

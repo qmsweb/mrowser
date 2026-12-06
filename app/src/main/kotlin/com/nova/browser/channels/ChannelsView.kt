@@ -25,6 +25,7 @@ class ChannelsView @JvmOverloads constructor(
 
     private val grid: GridLayout
     private val emptyHint: TextView
+    private val statusLine: TextView
 
     private var onOpen: (Channel) -> Unit = {}
     private var channels: List<Channel> = emptyList()
@@ -34,6 +35,7 @@ class ChannelsView @JvmOverloads constructor(
         LayoutInflater.from(context).inflate(R.layout.channels_view, this, true)
         grid = findViewById(R.id.channelGrid)
         emptyHint = findViewById(R.id.channelsEmptyHint)
+        statusLine = findViewById(R.id.channelsStatus)
     }
 
     fun bind(onOpen: (Channel) -> Unit) {
@@ -51,6 +53,12 @@ class ChannelsView @JvmOverloads constructor(
 
     /** Re-seat D-pad focus on the first tile. False when there is nothing to focus. */
     fun restoreFocus(): Boolean = grid.getChildAt(0)?.requestFocus() ?: false
+
+    /** One line under the title: how many channels, and where the list came from. */
+    fun showStatus(text: String) {
+        statusLine.text = text
+        statusLine.visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
+    }
 
     /** Rebuilds only when the lineup changed: same channels in the same order keep their tiles. */
     fun render(list: List<Channel>) {

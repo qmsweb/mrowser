@@ -29,6 +29,7 @@ class ChannelRepository(
     private var loaded = false
     private var refreshing = false
     private var lastAttemptAt = 0L
+    private var lastFetchFailed = false
 
     /** The last lineup, reading the disk cache once. Main thread only. */
     fun cached(): ChannelCatalog? {
@@ -49,6 +50,12 @@ class ChannelRepository(
         refreshNow(onResult)
     }
 
+    /** When the lineup last came from the network (0 = never): the page shows it. */
+    fun lastRefreshAt(): Long = store.lastRefreshAt()
+
+    /** True when the most recent refresh could not fetch: the page says so instead of lying. */
+    fun lastFetchFailed(): Boolean = lastFetchFailed
+
     /**
      * A refresh the caller asked for, ignoring the throttle: the lineup can be edited while a
      * channel is on air. A failed fetch keeps the cache and reports it, as everywhere else.
@@ -62,6 +69,7 @@ class ChannelRepository(
         lastAttemptAt = now()
         io.execute {
             val fetched = runCatching { fetch()?.let(ChannelJson::parse) }.getOrNull()
+            lastFetchFailed = fetched == null
             if (fetched != null) store.write(fetched)
             main(Runnable {
                 if (fetched != null) {

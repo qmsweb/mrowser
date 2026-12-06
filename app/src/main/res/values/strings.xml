@@ -121,6 +121,10 @@
     <string name="channels_title">القنوات</string>
     <string name="channels_subtitle">بث مباشر محاكى — لا يمكن تقديم البث أو تأخيره</string>
     <string name="channels_empty">لا توجد قنوات بعد.</string>
+    <!-- سطر حالة القائمة تحت العنوان: العدد، ووقت آخر تحديث، وهل فشل آخر محاولة. -->
+    <string name="channels_status_fresh">%1$d قنوات · آخر تحديث %2$s</string>
+    <string name="channels_status_stale">%1$d قنوات · نسخة محفوظة من %2$s — تعذّر تحديث القائمة</string>
+    <string name="channels_status_never">%1$d قنوات · لم تُحدَّث القائمة من الشبكة بعد</string>
     <string name="channel_loading">جارٍ تشغيل القناة…</string>
     <string name="channel_unavailable">تعذّر جلب قائمة القنوات.</string>
     <string name="channel_missing">لم تُحدَّد قناة.</string>

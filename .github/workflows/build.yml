@@ -81,7 +81,7 @@ jobs:
           APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
           BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)
           FP=$("${BUILD_TOOLS}apksigner" verify --print-certs "$APK" \
-               | grep -i "SHA-256 digest" | head -1 | awk -F': ' '{print $2}')
+               | grep -i "SHA-256 digest" | head -1 | awk '{print $NF}' | tr -d '[:space:]')
           echo "APK cert SHA-256: $FP"
           if [ "$FP" != "46e53cfb6053cfd0ba1b2c0cc4943cc76d70e6fd74cfe502a7b09f462d90a9bc" ]; then
             echo "::error::APK signed with the wrong key — the installed app would reject the update"

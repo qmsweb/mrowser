@@ -112,7 +112,7 @@ class RemoteServer(
         val path = request.target.substringBefore('?').ifEmpty { "/" }
         when {
             request.method == "GET" && path == "/" -> respondHtml(
-                output, 200, "OK", PairingPage.page(pageAddress(), favorites())
+                output, 200, "OK", PairingPage.page(pageAddress(request), favorites())
             )
             request.method == "POST" && path == "/send" -> sendLink(request, output)
             request.method == "GET" && path == "/send" -> sendLink(request, output)
@@ -171,7 +171,17 @@ class RemoteServer(
         if (name.endsWith(".woff2")) "font/woff2" else "image/png"
 
 
-    private fun pageAddress(): String {
+    /**
+     * The address the phone used to reach this page. The request's Host header is the honest
+     * answer (it works for loopback, LAN IPs and port forwarding alike); the device's own LAN
+     * address is only a fallback for clients that send no Host header.
+     */
+    private fun pageAddress(request: Request): String {
+        val authority = request.header("host")?.takeIf { HOST_HEADER.matches(it) }
+        if (authority != null) {
+            // The Host header already carries the port the phone dialled; keep it verbatim.
+            return if (authority.contains(':')) "http://$authority/" else "http://$authority:$boundPort/"
+        }
         val host = LanAddress.ipv4() ?: "127.0.0.1"
         return "http://$host:$boundPort/"
     }
@@ -246,7 +256,7 @@ class RemoteServer(
             if (n <= 0) return null
             read += n
         }
-        return Request(parts[0].uppercase(), parts[1], String(body, Charsets.UTF_8))
+        return Request(parts[0].uppercase(), parts[1], String(body, Charsets.UTF_8), headers)
     }
 
     private fun readLine(input: InputStream, limit: Int): String? {
@@ -265,7 +275,15 @@ class RemoteServer(
         return null
     }
 
-    private data class Request(val method: String, val target: String, val body: String) {
+    private data class Request(
+        val method: String,
+        val target: String,
+        val body: String,
+        val headers: Map<String, String> = emptyMap()
+    ) {
+
+        /** A request header by lower-case name, or null. */
+        fun header(name: String): String? = headers[name.lowercase()]
 
         /** A URL-encoded parameter from the query string, then from a POST body. */
         fun param(key: String): String? {
@@ -315,5 +333,8 @@ class RemoteServer(
 
         /** Names the page may fetch: a flat file name with one known extension, no path parts. */
         val ASSET_NAME = Regex("^[a-z0-9][a-z0-9-]*\\.(woff2|png)$")
+
+        /** A Host header the page may echo: a plain host or host:port, nothing injectable. */
+        val HOST_HEADER = Regex("^[A-Za-z0-9.\\-]{1,253}(:[0-9]{1,5})?$")
     }
 }

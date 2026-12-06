@@ -375,9 +375,28 @@
             android:minWidth="48dp"
             android:nextFocusUp="@id/pageExitButton"
             android:nextFocusDown="@id/pageExitButton"
-            android:nextFocusLeft="@id/pageExitButton"
+            android:nextFocusLeft="@id/pageDimButton"
             android:stateListAnimator="@animator/bar_focus_scale"
             android:text="@string/page_control_exit"
+            android:textSize="18sp" />
+
+        <!-- The page player's screen dimming: the same DimDialog and saved level as the native
+             player, applied only while this page's video is actually playing. -->
+        <Button
+            android:id="@+id/pageDimButton"
+            style="@style/Widget.Mrowser.Pill"
+            android:layout_width="wrap_content"
+            android:layout_height="48dp"
+            android:layout_marginStart="4dp"
+            android:layout_marginEnd="4dp"
+            android:minWidth="48dp"
+            android:nextFocusUp="@id/pageDimButton"
+            android:nextFocusDown="@id/pageDimButton"
+            android:nextFocusLeft="@id/pageDimButton"
+            android:stateListAnimator="@animator/bar_focus_scale"
+            android:drawableStart="@drawable/ic_settings"
+            android:drawablePadding="8dp"
+            android:text="@string/page_control_dim"
             android:textSize="18sp" />
     </LinearLayout>
     <!-- The right-hand rail: the app's own columns, not the page's. Full height and flush with the
@@ -441,4 +460,11 @@
             android:src="@drawable/ic_settings"
             android:contentDescription="@string/settings" />
     </LinearLayout>
+
+    <!-- Screen dimming over the page and its controls. It only appears while a page video is
+         actually playing (and no overlay is frontmost), and never takes focus or touch. -->
+    <com.nova.browser.ui.DimOverlay
+        android:id="@+id/pageDimOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
 </FrameLayout>

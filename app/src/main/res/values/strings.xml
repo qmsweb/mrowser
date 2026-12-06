@@ -9,6 +9,7 @@
     <string name="page_control_pause">إيقاف مؤقت</string>
     <string name="page_control_back10">‑١٠ ث</string>
     <string name="page_control_exit">خروج</string>
+    <string name="page_control_dim">الإضاءة</string>
     <string name="page_control_hint">استخدم أزرار التحكم أو زر التشغيل في الريموت.</string>
     <string name="home">الرئيسية</string>
     <string name="add_favorite">أضف إلى المفضلة</string>
@@ -33,6 +34,12 @@
     <string name="sub_sync_value">%1$+.1f ث</string>
     <string name="sub_sync_earlier">تقديم الترجمة</string>
     <string name="sub_sync_later">تأخير الترجمة</string>
+    <!-- خفض إضاءة الشاشة: غطاء أسود شفاف فوق كل سطح فيديو، ويُدرج عبر DimDialog أو لوحة القناة. -->
+    <string name="dim_row">الإضاءة</string>
+    <string name="dim_title">خفض إضاءة الشاشة</string>
+    <string name="dim_hint">استخدم يمين ويسار الريموت لخفض الإضاءة أو رفعها. تُحفظ القيمة لكل الأجهزة والتشغيلات.</string>
+    <string name="dim_value">%1$d%%</string>
+
     <string name="history">السجل</string>
     <string name="clear_history">مسح الكل</string>
     <string name="history_empty">لا سجل بعد — ستظهر هنا المواقع التي تزورها.</string>
@@ -140,6 +147,7 @@
     <string name="overlay_title">إعدادات الشاشة · %1$s</string>
     <string name="overlay_hint">تظهر فورًا وتُحفظ لهذا التلفاز. عناوين الأخبار تأتي من ملف القناة أو من خلاصتها (RSS)، وإن تعذّر الجلب يبقى ما ظهر.</string>
     <string name="overlay_section_ticker">شريط الأخبار</string>
+    <string name="overlay_section_screen">الشاشة</string>
     <string name="overlay_ticker_on">الشريط</string>
     <string name="overlay_mode">النمط</string>
     <string name="overlay_mode_marquee">تمرير من اليسار لليمين</string>

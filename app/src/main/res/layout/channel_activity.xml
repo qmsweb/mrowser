@@ -94,4 +94,12 @@
             android:text="@string/channel_retry"
             android:visibility="gone" />
     </LinearLayout>
+
+    <!-- Last child: covers the picture, the logo, the clock, the ticker and the status card. The
+         page player and the HUD are inserted just below it, so this stays on top; the settings
+         panel is added after it and deliberately sits above, undimmed. -->
+    <com.nova.browser.ui.DimOverlay
+        android:id="@+id/dimOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
 </FrameLayout>

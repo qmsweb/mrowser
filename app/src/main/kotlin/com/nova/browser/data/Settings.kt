@@ -30,8 +30,18 @@ data class Settings(
     val desktopOverride: Map<String, Boolean> = emptyMap(),
     /** Page zoom in percent (a [com.nova.browser.web.PageZoom] step) for the sites not at 100, by registrable domain. */
     val zoomBySite: Map<String, Int> = emptyMap(),
+    /**
+     * How much to darken every video surface, 0..[MAX_DIM_PERCENT]. One value for the native
+     * player and the page's own player; the channel keeps its own copy in OverlayPrefs.
+     */
+    val dimPercent: Int = 0,
     /** Internal bookkeeping, not a user preference: default favorites written once. */
     val seeded: Boolean = false,
     /** Internal bookkeeping, not a user preference: hold-BACK hint shown once. */
     val navHintShown: Boolean = false
-)
+) {
+    companion object {
+        /** Full black would hide the picture; 90% still leaves it readable. */
+        const val MAX_DIM_PERCENT = 90
+    }
+}

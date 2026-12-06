@@ -100,4 +100,30 @@
             android:contentDescription="@string/sub_sync_later"
             android:nextFocusLeft="@id/subSyncMinus" />
     </LinearLayout>
+
+    <!-- Our own progress label: media3's exo_position/exo_duration are hidden, so the time is
+         centred and its digits stay Western whatever the app's locale is. Shown with the
+         controller only. -->
+    <TextView
+        android:id="@+id/timeLabel"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="30dp"
+        android:fontFamily="sans-serif-medium"
+        android:fontFeatureSettings="tnum"
+        android:shadowColor="#99000000"
+        android:shadowRadius="4"
+        android:shadowDx="0"
+        android:shadowDy="1"
+        android:textColor="#F4F4F6"
+        android:textSize="15sp"
+        android:visibility="gone" />
+
+    <!-- Last child: dims the video, the live badge, the subtitle box and the controls alike.
+         Inert, so the D-pad and the remote still reach everything below it. -->
+    <com.nova.browser.ui.DimOverlay
+        android:id="@+id/dimOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
 </FrameLayout>

@@ -89,5 +89,55 @@ object PageVideoJs {
         """
     )
 
+    /**
+     * The active video's progress as a small JSON object:
+     * `{has, playing, positionMs, durationMs, title}`. `durationMs` is 0 when the duration is
+     * live or not known yet (JSON cannot carry Infinity), which [com.nova.browser.data.PageWatch]
+     * reads as "do not resume". A page with no `<video>` answers `{"has":false}`.
+     */
+    fun progress(): String = wrap(
+        """
+        try {
+          var video = __novaPickVideo();
+          if (!video) return JSON.stringify({ has: false, playing: false, positionMs: 0, durationMs: 0, title: document.title || '' });
+          var position = Number(video.currentTime);
+          var duration = Number(video.duration);
+          if (!isFinite(position) || position < 0) position = 0;
+          if (!isFinite(duration) || duration <= 0) duration = 0;
+          return JSON.stringify({
+            has: true,
+            playing: !video.paused,
+            positionMs: Math.round(position * 1000),
+            durationMs: Math.round(duration * 1000),
+            title: document.title || ''
+          });
+        } catch (e) {
+          return JSON.stringify({ has: false, playing: false, positionMs: 0, durationMs: 0, title: '' });
+        }
+        """
+    )
+
+    /**
+     * Seeks the active video to [positionMs]. Returns "ok" once the metadata is ready and the
+     * seek was applied, "wait" while the video exists but has not loaded, and "none" when there
+     * is no video yet — so the caller can keep trying while a page builds its player.
+     */
+    fun seekTo(positionMs: Long): String = wrap(
+        """
+        try {
+          var video = __novaPickVideo();
+          if (!video) return 'none';
+          if (video.readyState < 1) return 'wait';
+          var seconds = Math.max(0, $positionMs / 1000);
+          var duration = Number(video.duration);
+          if (isFinite(duration) && duration > 0 && seconds > duration) seconds = duration;
+          video.currentTime = seconds;
+          return 'ok';
+        } catch (e) {
+          return 'none';
+        }
+        """
+    )
+
     private fun wrap(body: String): String = "(function () {\n$PICK\n$body\n})()"
 }

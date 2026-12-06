@@ -46,4 +46,14 @@ class WatchJsonTest {
         val json = """[{"url":"https://cdn.example/live.m3u8","title":"https://site.net/watch/1","requestJson":"{}","positionMs":1,"durationMs":2,"updatedAt":3}]"""
         assertEquals("", WatchJson.fromJson(json).single().pageName)
     }
+
+    @Test fun `a page entry survives the round trip`() {
+        val page = entry(url = "https://site.net/watch/1").copy(requestJson = "", page = true)
+        assertEquals(listOf(page), WatchJson.fromJson(WatchJson.toJson(listOf(page))))
+    }
+
+    @Test fun `an entry written before page playback reads as a stream entry`() {
+        val json = """[{"url":"https://cdn.example/live.m3u8","title":"A channel","requestJson":"{}","positionMs":1,"durationMs":2,"updatedAt":3}]"""
+        assertEquals(false, WatchJson.fromJson(json).single().page)
+    }
 }

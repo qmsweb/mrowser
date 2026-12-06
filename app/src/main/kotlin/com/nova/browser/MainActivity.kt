@@ -66,6 +66,8 @@ import com.nova.browser.data.HistoryEntry
 import com.nova.browser.data.JsonFavoritesStore
 import com.nova.browser.data.JsonHistoryStore
 import com.nova.browser.data.JsonSettingsStore
+import com.nova.browser.data.PageWatch
+import com.nova.browser.data.SettingsStore
 import com.nova.browser.data.WatchEntry
 import com.nova.browser.data.WatchStore
 import com.nova.browser.download.ChipText
@@ -107,6 +109,8 @@ import com.nova.browser.update.JsonUpdateStore
 import com.nova.browser.update.ReleaseFetcher
 import com.nova.browser.update.UpdateController
 import com.nova.browser.update.UpdateDialog
+import com.nova.browser.ui.DimDialog
+import com.nova.browser.ui.DimOverlay
 import com.nova.browser.web.BrowserWebChromeClient
 import com.nova.browser.web.ChromeController
 import com.nova.browser.web.CursorController
@@ -184,6 +188,20 @@ class MainActivity : Activity() {
     private lateinit var pageToggleButton: Button
     private lateinit var pageBack10Button: Button
     private lateinit var pageExitButton: Button
+    private lateinit var pageDimButton: Button
+    private lateinit var pageDimOverlay: DimOverlay
+
+    /** The page's own video is playing (per the JS poll), and the last value that poll reported. */
+    private var pageVideoPlaying = false
+    private var lastPageProgress: PageWatch.Progress? = null
+    private var lastPageProgressUrl: String? = null
+    /** Polling runs only while the browser is in front (onResume..onStop). */
+    private var pageProbeActive = false
+
+    /** A continue-watching row for a page video waiting for that page to load so it can seek. */
+    private var pendingPageSeek: PageSeek? = null
+
+    private data class PageSeek(val url: String, val positionMs: Long, val deadlineMs: Long)
 
     /** The last poll, so the chip can be redrawn when an overlay closes or the done line ends. */
     private var lastDownloads: DownloadsSnapshot? = null
@@ -239,6 +257,54 @@ class MainActivity : Activity() {
 
     private val chipHideRunnable = Runnable { playChip.visibility = View.GONE }
     private val pageControlsHideRunnable = Runnable { hidePageControls() }
+
+    /**
+     * The one poll behind both the page-player progress and continue-watching. It also decides
+     * whether the dim overlay may show, so a paused/closing video takes the dimming with it.
+     */
+    private val pageProbeTick = object : Runnable {
+        override fun run() {
+            if (!pageProbeActive || isDestroyed || webViewGone) return
+            val url = webView.url
+            if (!PageWatch.isPage(url) || homeView.visibility == View.VISIBLE) {
+                pageVideoPlaying = false
+                lastPageProgress = null
+                applyPageDim()
+                schedulePageProbe(PageWatch.IDLE_POLL_MS)
+                return
+            }
+            val pageUrl = url ?: return
+            val pageNavigation = navigation
+            webView.evaluateJavascript(PageVideoJs.progress()) { result ->
+                if (isDestroyed || webViewGone) return@evaluateJavascript
+                if (pageNavigation != navigation) {
+                    // A page change while the script was in flight: its answer belongs to the old
+                    // document, and the probe simply starts again on the new one.
+                    schedulePageProbe(PageWatch.IDLE_POLL_MS)
+                    return@evaluateJavascript
+                }
+                val progress = PageWatch.parseEvaluated(result)
+                pageVideoPlaying = progress?.playing == true
+                if (progress != null) {
+                    lastPageProgress = progress
+                    lastPageProgressUrl = pageUrl
+                    applyPageWatch(pageUrl, progress)
+                } else {
+                    // A page with no video (yet) is not a reason to forget a saved position.
+                    lastPageProgress = null
+                }
+                applyPageDim()
+                val pagePlayerActive = pageVideoPlaying || pagePlayback ||
+                    (::chromeClient.isInitialized && chromeClient.isFullscreen)
+                schedulePageProbe(if (pagePlayerActive) PageWatch.PLAYING_POLL_MS else PageWatch.IDLE_POLL_MS)
+            }
+        }
+    }
+
+    /** Retries [PageVideoJs.seekTo] until the replayed page has a video with metadata. */
+    private val pageSeekTick = object : Runnable {
+        override fun run() = seekPendingPage()
+    }
 
     private lateinit var loadingLine: View
     private var loadState = PageLoadState()
@@ -442,6 +508,8 @@ class MainActivity : Activity() {
         pageToggleButton = findViewById(R.id.pageToggleButton)
         pageBack10Button = findViewById(R.id.pageBack10Button)
         pageExitButton = findViewById(R.id.pageExitButton)
+        pageDimButton = findViewById(R.id.pageDimButton)
+        pageDimOverlay = findViewById(R.id.pageDimOverlay)
         val bar = findViewById<View>(R.id.chromeBar)
         val backButton = findViewById<ImageButton>(R.id.backButton)
         val reloadButton = findViewById<ImageButton>(R.id.reloadButton)
@@ -458,7 +526,7 @@ class MainActivity : Activity() {
 
         favorites = JsonFavoritesStore(File(filesDir, "favorites.json"))
         history = JsonHistoryStore(File(filesDir, "history.json"))
-        settings = JsonSettingsStore(File(filesDir, "settings.json"))
+        settings = SettingsStore.of(this)
         seedDefaultFavorites()
 
         updateIo = Executors.newSingleThreadExecutor()
@@ -564,8 +632,14 @@ class MainActivity : Activity() {
                 // A new document ends the page's own playback fallback; the next stream may be
                 // this page's and should show its chip as usual.
                 pagePlayback = false
+                pageVideoPlaying = false
+                lastPageProgress = null
+                lastPageProgressUrl = null
+                val waiting = pendingPageSeek
+                if (waiting != null && !MainFrameUrl.same(url, waiting.url)) pendingPageSeek = null
                 lastHandoffKey = null
                 hidePageControls()
+                applyPageDim()
                 // onPageStarted: a new page may offer downloads again (a download never commits)
                 downloadOffers.reset()
                 pageMenu.onNavigate(url)
@@ -613,6 +687,8 @@ class MainActivity : Activity() {
                 // The error page has committed (and a fresh tab's history is cleared) only now,
                 // after the error was reported: bring Go back in line with what BACK will do.
                 if (pageErrorView.visibility == View.VISIBLE) pageErrorView.setCanGoBack(canGoBackFromError())
+                // A continue-watching page entry seeks only once its page has finished loading.
+                maybeStartPendingPageSeek(url)
             },
             onExternalScheme = { url -> externalLinks.launch(url) },
             onNavigationBlocked = { Toast.makeText(this, R.string.navigation_blocked, Toast.LENGTH_SHORT).show() },
@@ -626,8 +702,12 @@ class MainActivity : Activity() {
             onEnter = {
                 pageMenu.dismiss(); chrome.dismiss(); playChip.visibility = View.GONE
                 hidePageControls(); refreshDownloadChip(); refreshRail(); layout.invalidate()
+                applyPageDim()
             },
-            onExit = { hidePageControls(); refreshDownloadChip(); refreshRail(); layout.invalidate() },
+            onExit = {
+                hidePageControls(); refreshDownloadChip(); refreshRail(); layout.invalidate()
+                applyPageDim()
+            },
             onTitle = { url, title ->
                 recordHistory(url, title)
                 // The page's own name travels with the stream it hands off, so "continue
@@ -851,6 +931,13 @@ class MainActivity : Activity() {
             showPageControls()
         }
         pageExitButton.setOnClickListener { exitPagePlayback() }
+        pageDimButton.setOnClickListener {
+            DimDialog.show(this, settings.get().dimPercent) { value ->
+                settings.update(settings.get().copy(dimPercent = value))
+                applyPageDim()
+            }
+            showPageControls()
+        }
         favoriteButton.setOnClickListener {
             toggleCurrentFavorite()
             chrome.onInteracted()
@@ -936,6 +1023,7 @@ class MainActivity : Activity() {
         pageErrorView.hide()
         refreshDownloadChip()
         refreshRail()
+        if (::settings.isInitialized) applyPageDim()
     }
 
     /** The error screen is up with no overlay over it: D-pad focus belongs on it ([OverlayFocus]). */
@@ -1005,6 +1093,7 @@ class MainActivity : Activity() {
         )
         refreshDownloadChip()
         refreshRail()
+        applyPageDim()
     }
 
     /** Re-issues a load [AutoRetry] decided to retry, unless the WebView went away meanwhile. */
@@ -1119,6 +1208,7 @@ class MainActivity : Activity() {
 
     private fun openUrl(url: String) {
         pagePlayback = false
+        pageVideoPlaying = false
         lastHandoffKey = null
         layout.showCursor()
         hideAllOverlays()
@@ -1151,6 +1241,7 @@ class MainActivity : Activity() {
     /** Every app-initiated reload: as [loadPage], with the agent the page's site wants now. */
     private fun reloadPage(url: String? = webView.url) {
         pagePlayback = false
+        pageVideoPlaying = false
         hidePageControls()
         layout.showCursor()
         if (url != null) webClient.expectNavigation(url)
@@ -1396,6 +1487,16 @@ class MainActivity : Activity() {
      * list so the row moves to its new position — or disappears once it is finished.
      */
     private fun playWatchEntry(entry: WatchEntry) {
+        if (entry.page) {
+            // The video lives inside that page: open it in the browser and seek once loaded.
+            pendingPageSeek = PageSeek(
+                url = entry.url,
+                positionMs = entry.positionMs,
+                deadlineMs = System.currentTimeMillis() + PageWatch.SEEK_TIMEOUT_MS
+            )
+            openUrl(entry.url)
+            return
+        }
         val intent = Intent(this, PlayerActivity::class.java)
             .putExtra(PlayerActivity.EXTRA_REQUEST, entry.requestJson)
             .putExtra(PlayerActivity.EXTRA_START_MS, entry.positionMs)
@@ -1412,6 +1513,84 @@ class MainActivity : Activity() {
         // Polls now, and every second while the page is open (isPageOpen).
         downloads.kick()
         refreshDownloadChip()
+    }
+
+    // --------------------------------------------------- page video: watch + dimming
+
+    private fun schedulePageProbe(delayMs: Long) {
+        uiHandler.removeCallbacks(pageProbeTick)
+        uiHandler.postDelayed(pageProbeTick, delayMs)
+    }
+
+    /**
+     * Records, refreshes or removes the page-video continue-watching row. A page URL is a valid
+     * key: the native player's entries are keyed by the stream URL, so the two coexist.
+     */
+    private fun applyPageWatch(url: String, progress: PageWatch.Progress) {
+        val watch = WatchStore.of(this)
+        when {
+            PageWatch.shouldRecord(progress, url) -> {
+                val title = progress.title.ifBlank { webView.title.orEmpty() }.ifBlank { url }
+                watch.record(PageWatch.entry(url, progress, title, System.currentTimeMillis()))
+            }
+            PageWatch.shouldRemove(progress, url) -> {
+                // Only this page's own row: never erase a native-player entry that happens to
+                // share the URL.
+                val existing = watch.findAll().firstOrNull { it.url == url }
+                if (existing?.page == true) watch.remove(url)
+            }
+        }
+    }
+
+    /** Writes the last poll before the browser leaves the screen (a handoff, Home, the launcher). */
+    private fun flushPageWatch() {
+        val progress = lastPageProgress ?: return
+        val url = lastPageProgressUrl ?: return
+        if (homeView.visibility == View.VISIBLE) return
+        applyPageWatch(url, progress)
+    }
+
+    /**
+     * The page's video is the only thing dimmed on this surface: the page controls, the paper
+     * chips and the overlays must stay readable, and the level only applies while it plays.
+     */
+    private fun applyPageDim() {
+        if (!::pageDimOverlay.isInitialized || !::settings.isInitialized) return
+        val level = settings.get().dimPercent
+        val fullscreen = ::chromeClient.isInitialized && chromeClient.isFullscreen
+        val playing = pageVideoPlaying || pagePlayback || fullscreen
+        val show = level > 0 && playing && !overlayVisible() && pageErrorView.visibility != View.VISIBLE
+        pageDimOverlay.apply(if (show) level else 0)
+    }
+
+    private fun maybeStartPendingPageSeek(url: String) {
+        val pending = pendingPageSeek ?: return
+        if (!MainFrameUrl.same(url, pending.url)) return
+        uiHandler.removeCallbacks(pageSeekTick)
+        seekPendingPage()
+    }
+
+    /** One seek attempt: "ok" ends it, "wait"/"none" retries until the deadline. */
+    private fun seekPendingPage() {
+        val pending = pendingPageSeek ?: return
+        if (isDestroyed || webViewGone || System.currentTimeMillis() > pending.deadlineMs ||
+            !MainFrameUrl.same(webView.url, pending.url)
+        ) {
+            pendingPageSeek = null
+            return
+        }
+        webView.evaluateJavascript(PageVideoJs.seekTo(pending.positionMs)) { result ->
+            if (isDestroyed || webViewGone) {
+                pendingPageSeek = null
+                return@evaluateJavascript
+            }
+            if (pageVideoState(result) == "ok") {
+                pendingPageSeek = null
+                return@evaluateJavascript
+            }
+            uiHandler.removeCallbacks(pageSeekTick)
+            uiHandler.postDelayed(pageSeekTick, PageWatch.SEEK_RETRY_MS)
+        }
     }
 
     /** First launch only: write the shipped starter favorites. Guarded by a persisted
@@ -1522,6 +1701,7 @@ class MainActivity : Activity() {
             // off the video so the page's own player is unobstructed.
             if (data?.getBooleanExtra(PlayerActivity.EXTRA_RESUME_PAGE, false) == true) {
                 pagePlayback = true
+                applyPageDim()
                 // The page's own player is about to resume; its variant/manifest refresh must not
                 // be mistaken for a new channel and steal the screen back within a few seconds.
                 suppressAutoOpenUntil = System.currentTimeMillis() + PAGE_PLAYBACK_SUPPRESS_MS
@@ -1618,6 +1798,7 @@ class MainActivity : Activity() {
             return
         }
         pagePlayback = false
+        applyPageDim()
         refreshPageControls()
         hidePageControls()
         layout.showCursor()
@@ -2010,6 +2191,11 @@ class MainActivity : Activity() {
     }
 
     override fun onStop() {
+        flushPageWatch()
+        pageProbeActive = false
+        pageVideoPlaying = false
+        uiHandler.removeCallbacks(pageProbeTick)
+        uiHandler.removeCallbacks(pageSeekTick)
         super.onStop()
         hidePageControls()
         // The dialog goes with the Activity, but RemoteLinkHost's server stays up: the phone's
@@ -2035,6 +2221,9 @@ class MainActivity : Activity() {
             showChip()
         }
         if (::downloads.isInitialized) downloads.kick()
+        pageProbeActive = true
+        schedulePageProbe(PageWatch.IDLE_POLL_MS)
+        applyPageDim()
         // Returning to the app on Home is another home visit; the repository still throttles.
         if (::catalog.isInitialized && ::homeView.isInitialized && homeView.visibility == View.VISIBLE) {
             loadCatalog()
@@ -2069,6 +2258,9 @@ class MainActivity : Activity() {
         channelsIo = null
         uiHandler.removeCallbacks(loadTimeout)
         uiHandler.removeCallbacks(pageControlsHideRunnable)
+        uiHandler.removeCallbacks(pageProbeTick)
+        uiHandler.removeCallbacks(pageSeekTick)
+        pendingPageSeek = null
         cancelEmptyPageCheck()
         loadingLine.animate().cancel()
         if (::mediaBridge.isInitialized) mediaBridge.close()

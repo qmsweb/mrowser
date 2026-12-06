@@ -22,6 +22,7 @@ object SettingsJson {
             .put("desktopByDefault", settings.desktopByDefault)
             .put("desktopOverride", JSONObject(settings.desktopOverride.toSortedMap()))
             .put("zoomBySite", JSONObject(settings.zoomBySite.toSortedMap()))
+            .put("dimPercent", settings.dimPercent)
             .put("seeded", settings.seeded)
             .put("navHintShown", settings.navHintShown)
             .toString()
@@ -43,6 +44,9 @@ object SettingsJson {
                 desktopByDefault = o.optBoolean("desktopByDefault", defaults.desktopByDefault),
                 desktopOverride = desktopMap(o.optJSONObject("desktopOverride")),
                 zoomBySite = zoomMap(o.optJSONObject("zoomBySite")),
+                // A missing key (an older file) is 0, and a hand-edited value is clamped.
+                dimPercent = o.optInt("dimPercent", defaults.dimPercent)
+                    .coerceIn(0, Settings.MAX_DIM_PERCENT),
                 seeded = o.optBoolean("seeded", defaults.seeded),
                 navHintShown = o.optBoolean("navHintShown", defaults.navHintShown)
             )

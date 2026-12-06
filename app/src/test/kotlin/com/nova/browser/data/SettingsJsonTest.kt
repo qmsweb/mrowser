@@ -132,4 +132,18 @@ class SettingsJsonTest {
         mapOf("a.example" to true),
         SettingsJson.fromJson("""{"desktopOverride":{"a.example":true,"b.example":"yes"}}""").desktopOverride
     )
+
+    @Test fun `round trips the dim level`() {
+        val s = Settings(dimPercent = 35)
+        assertTrue(SettingsJson.toJson(s).contains("\"dimPercent\":35"))
+        assertEquals(35, SettingsJson.fromJson(SettingsJson.toJson(s)).dimPercent)
+    }
+
+    @Test fun `a pre-upgrade settings file is not dimmed`() =
+        assertEquals(0, SettingsJson.fromJson("""{"autoOpenPlayer":true}""").dimPercent)
+
+    @Test fun `a hand-edited dim level is clamped`() {
+        assertEquals(0, SettingsJson.fromJson("""{"dimPercent":-20}""").dimPercent)
+        assertEquals(Settings.MAX_DIM_PERCENT, SettingsJson.fromJson("""{"dimPercent":500}""").dimPercent)
+    }
 }

@@ -39,6 +39,8 @@ data class OverlaySettings(
     val clockSizeSp: Int = 20,
     /** The bar's own opacity in percent; 100 keeps whatever alpha the colour carries. */
     val bgOpacity: Int = 100,
+    /** Screen dimming, 0..[MAX_DIM_PERCENT]: the channel keeps its own level. */
+    val dimPercent: Int = 0,
     /**
      * true once the viewer changed something here. Until then the channel's file owns the look,
      * so a channel can be re-styled from GitHub without shipping an app update — and the first
@@ -49,6 +51,8 @@ data class OverlaySettings(
     companion object {
         val DEFAULT_BG = 0xE60B0F19.toInt()
         val DEFAULT_TEXT = 0xFFFFFFFF.toInt()
+        const val MAX_DIM_PERCENT = 90
+        const val DIM_STEP = 5
 
         /** The colours the panel cycles through; the first is the default. */
         val BG_COLORS = listOf(
@@ -122,7 +126,9 @@ object TickerLook {
             leftDp = spec.leftDp ?: settings.leftDp,
             rightDp = spec.rightDp ?: settings.rightDp,
             speedDp = spec.speedDp ?: settings.speedDp,
-            holdSeconds = spec.holdSeconds ?: settings.holdSeconds
+            holdSeconds = spec.holdSeconds ?: settings.holdSeconds,
+            // The channel file has no opinion on brightness; keep the viewer's own level.
+            dimPercent = settings.dimPercent
         )
     }
 

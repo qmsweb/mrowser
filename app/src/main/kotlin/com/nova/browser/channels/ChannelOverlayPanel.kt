@@ -98,7 +98,7 @@ class ChannelOverlayPanel(context: Context) : FrameLayout(context) {
 
         // A section label, like the settings screen's.
         val section = TextView(context).apply {
-            text = context.getString(R.string.overlay_section_ticker)
+            text = context.getString(R.string.overlay_section_screen)
             setTextColor(context.getColor(R.color.text_dim))
             textSize = 12f
             letterSpacing = 0.14f
@@ -106,6 +106,21 @@ class ChannelOverlayPanel(context: Context) : FrameLayout(context) {
             isFocusable = false
         }
         rows.addView(section)
+        row(context.getString(R.string.dim_row), { "${settings.dimPercent}%" }) { d ->
+            settings = settings.copy(
+                dimPercent = (settings.dimPercent + OverlaySettings.DIM_STEP * d)
+                    .coerceIn(0, OverlaySettings.MAX_DIM_PERCENT)
+            ); push()
+        }
+
+        rows.addView(TextView(context).apply {
+            text = context.getString(R.string.overlay_section_ticker)
+            setTextColor(context.getColor(R.color.text_dim))
+            textSize = 12f
+            letterSpacing = 0.14f
+            setPadding(4, 14, 4, 8)
+            isFocusable = false
+        })
 
         row(context.getString(R.string.overlay_ticker_on), { onOff(settings.tickerOn) }) { d ->
             settings = settings.copy(tickerOn = otherClock(settings.tickerOn, d)); push()

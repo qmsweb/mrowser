@@ -16,5 +16,10 @@ data class WatchEntry(
     val durationMs: Long,
     val updatedAt: Long,
     /** The page's own title, for the row's name; blank on entries saved before it existed. */
-    val pageName: String = ""
+    val pageName: String = "",
+    /**
+     * true when the video played inside the page's own `<video>` (HTML5/MSE) rather than in the
+     * native player. Such an entry has no [requestJson]; replaying it opens [url] and seeks.
+     */
+    val page: Boolean = false
 )

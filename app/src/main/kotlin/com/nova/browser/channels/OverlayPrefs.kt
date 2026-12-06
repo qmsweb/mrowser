@@ -48,6 +48,8 @@ object OverlayPrefs {
             clockFont = enumOf(p.getString("clock_font", null), d.clockFont),
             clockSizeSp = p.getInt("clock_text_sp", d.clockSizeSp).coerceIn(12, 40),
             bgOpacity = p.getInt("ticker_bg_op", d.bgOpacity).coerceIn(0, 100),
+            dimPercent = p.getInt("dim_percent", d.dimPercent)
+                .coerceIn(0, OverlaySettings.MAX_DIM_PERCENT),
             custom = p.getBoolean("custom", false)
         )
     }
@@ -70,6 +72,7 @@ object OverlayPrefs {
             .putString("clock_font", s.clockFont.name)
             .putInt("clock_text_sp", s.clockSizeSp)
             .putInt("ticker_bg_op", s.bgOpacity)
+            .putInt("dim_percent", s.dimPercent.coerceIn(0, OverlaySettings.MAX_DIM_PERCENT))
             .putBoolean("custom", s.custom)
             .apply()
     }

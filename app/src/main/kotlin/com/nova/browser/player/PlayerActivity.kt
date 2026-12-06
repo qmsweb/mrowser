@@ -6,6 +6,8 @@ import android.content.Intent
 import android.content.res.ColorStateList
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
@@ -41,15 +43,16 @@ import androidx.media3.ui.PlayerView
 import androidx.media3.ui.SubtitleView
 import androidx.media3.ui.TrackSelectionDialogBuilder
 import com.nova.browser.R
-import com.nova.browser.data.JsonSettingsStore
 import com.nova.browser.data.SettingsRepository
+import com.nova.browser.data.SettingsStore
 import com.nova.browser.data.WatchEntry
 import com.nova.browser.data.WatchStore
 import com.nova.browser.stream.MediaMimeType
 import com.nova.browser.stream.PlaybackRequest
+import com.nova.browser.ui.DimDialog
+import com.nova.browser.ui.DimOverlay
 import com.nova.browser.web.DesktopUserAgent
 import com.nova.browser.web.UrlHost
-import java.io.File
 import java.util.Locale
 
 @OptIn(UnstableApi::class)
@@ -58,6 +61,9 @@ class PlayerActivity : Activity() {
     private var player: ExoPlayer? = null
     private var subtitleController: SubtitleSyncController? = null
     private var playerView: PlayerView? = null
+    private var timeLabel: TextView? = null
+    private var dimOverlay: DimOverlay? = null
+    private val uiHandler = Handler(Looper.getMainLooper())
     private var request: PlaybackRequest? = null
     private var streamUrl: String? = null
 
@@ -73,9 +79,17 @@ class PlayerActivity : Activity() {
     /** The set PlaybackHeaders built (Cookie stripped), kept for the single fallback attempt. */
     private var fullHeaders: Map<String, String> = emptyMap()
 
-    // Read-only here; the browser writes it. Read when a stream's tracks arrive, so a toggle
-    // flipped in Settings applies to the next stream with no restart.
-    private val settings: SettingsRepository by lazy { JsonSettingsStore(File(filesDir, "settings.json")) }
+    // Shared with the browser, the read/write settings store: a dim level set here must reach the
+    // page player's copy without a relaunch.
+    private val settings: SettingsRepository by lazy { SettingsStore.of(this) }
+
+    /** Repaints the custom progress label twice a second while the controller is visible. */
+    private val timeTicker = object : Runnable {
+        override fun run() {
+            updateTimeLabel()
+            uiHandler.postDelayed(this, TIME_TICK_MS)
+        }
+    }
 
     // Display-mode matching. The matcher runs once per stream (this activity is one stream);
     // the window's own preference before that is what onStop puts back, and onStart re-asks.
@@ -88,6 +102,11 @@ class PlayerActivity : Activity() {
         setContentView(R.layout.player_activity)
         val playerView = findViewById<PlayerView>(R.id.playerView)
         this.playerView = playerView
+        timeLabel = findViewById(R.id.timeLabel)
+        dimOverlay = findViewById<DimOverlay>(R.id.dimOverlay).also {
+            it.apply(settings.get().dimPercent)
+        }
+        hideBuiltInTimeViews()
 
         val json = intent.getStringExtra(EXTRA_REQUEST) ?: run { finish(); return }
         val loaded = PlaybackRequest.fromJson(json)
@@ -124,6 +143,7 @@ class PlayerActivity : Activity() {
             PlayerView.ControllerVisibilityListener { visibility ->
                 installControls()
                 syncBox.visibility = if (hasSubtitles) visibility else View.GONE
+                if (visibility == View.VISIBLE) showTimeLabel() else hideTimeLabel()
             }
         )
         playerView.post { installControls() }
@@ -219,6 +239,8 @@ class PlayerActivity : Activity() {
             .build()
         player = exo
         view.player = exo
+        timeLabel?.text = PlayerTimeLabel.format(0L, C.TIME_UNSET)
+        hideBuiltInTimeViews()
 
         exo.setMediaItem(buildMediaItem(loaded))
         exo.addListener(object : Player.Listener {
@@ -289,7 +311,10 @@ class PlayerActivity : Activity() {
         view.findViewById<View?>(androidx.media3.ui.R.id.exo_settings)?.setOnClickListener {
             player?.let { showSettings(it) }
         }
+        // Our own label replaces media3's pair on every controller rebuild.
+        hideBuiltInTimeViews()
         if (live) applyLiveControls()
+        else if (view.isControllerFullyVisible) showTimeLabel()
     }
 
     /**
@@ -340,6 +365,7 @@ class PlayerActivity : Activity() {
 
     private fun showSettings(p: ExoPlayer) {
         val items = arrayOf(
+            getString(R.string.dim_row),
             getString(R.string.track_video),
             getString(R.string.track_audio),
             getString(R.string.speed)
@@ -348,12 +374,21 @@ class PlayerActivity : Activity() {
             .setTitle(R.string.settings)
             .setItems(items) { _, which ->
                 when (which) {
-                    0 -> TrackSelectionDialogBuilder(this, items[0], p, C.TRACK_TYPE_VIDEO).build().show()
-                    1 -> TrackSelectionDialogBuilder(this, items[1], p, C.TRACK_TYPE_AUDIO).build().show()
-                    2 -> showSpeed(p)
+                    0 -> showDim()
+                    1 -> TrackSelectionDialogBuilder(this, items[1], p, C.TRACK_TYPE_VIDEO).build().show()
+                    2 -> TrackSelectionDialogBuilder(this, items[2], p, C.TRACK_TYPE_AUDIO).build().show()
+                    3 -> showSpeed(p)
                 }
             }
             .show()
+    }
+
+    /** The gear's first row: one saved dim level for every surface, applied at once. */
+    private fun showDim() {
+        DimDialog.show(this, settings.get().dimPercent) { value ->
+            settings.update(settings.get().copy(dimPercent = value))
+            dimOverlay?.apply(value)
+        }
     }
 
     private fun showSubtitlePicker() {
@@ -437,6 +472,45 @@ class PlayerActivity : Activity() {
             androidx.media3.ui.R.id.exo_position,
             androidx.media3.ui.R.id.exo_duration
         ).forEach { id -> view.findViewById<View>(id)?.visibility = View.GONE }
+        // A live stream's clock is meaningless; a VOD keeps our own label.
+        if (live) {
+            hideTimeLabel()
+        } else if (view.isControllerFullyVisible) {
+            showTimeLabel()
+        }
+    }
+
+    private fun hideBuiltInTimeViews() {
+        val view = playerView ?: return
+        view.findViewById<View?>(androidx.media3.ui.R.id.exo_position)?.visibility = View.GONE
+        view.findViewById<View?>(androidx.media3.ui.R.id.exo_duration)?.visibility = View.GONE
+    }
+
+    private fun showTimeLabel() {
+        val label = timeLabel ?: return
+        if (live) {
+            label.visibility = View.GONE
+            return
+        }
+        label.visibility = View.VISIBLE
+        updateTimeLabel()
+        uiHandler.removeCallbacks(timeTicker)
+        uiHandler.postDelayed(timeTicker, TIME_TICK_MS)
+    }
+
+    private fun hideTimeLabel() {
+        uiHandler.removeCallbacks(timeTicker)
+        timeLabel?.visibility = View.GONE
+    }
+
+    private fun updateTimeLabel() {
+        val label = timeLabel ?: return
+        if (live) {
+            label.visibility = View.GONE
+            return
+        }
+        val p = player ?: return
+        label.text = PlayerTimeLabel.format(p.currentPosition, p.duration)
     }
 
     /**
@@ -597,6 +671,7 @@ class PlayerActivity : Activity() {
         super.onStart()
         subtitleController?.resume()
         if (requestedModeId != 0) setPreferredDisplayMode(requestedModeId)
+        if (!live && playerView?.isControllerFullyVisible == true) showTimeLabel()
     }
 
     // media3's PlayerView does not consume BACK, so the press that was meant to dismiss the
@@ -614,6 +689,7 @@ class PlayerActivity : Activity() {
 
     override fun onStop() {
         savePosition()
+        hideTimeLabel()
         super.onStop()
         setPreferredDisplayMode(originalModeId)
         player?.playWhenReady = false
@@ -660,6 +736,7 @@ class PlayerActivity : Activity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        uiHandler.removeCallbacks(timeTicker)
         errorDialog?.dismiss()
         errorDialog = null
         setPreferredDisplayMode(originalModeId)
@@ -688,6 +765,8 @@ class PlayerActivity : Activity() {
         private const val BUFFER_PLAYBACK_MS = 2_000
         private const val BUFFER_REBUFFER_MS = 4_000
         private const val MAX_ERROR_CAUSE_DEPTH = 10
+        /** Twice a second: smooth enough for a clock, cheap enough for a TV box. */
+        private const val TIME_TICK_MS = 500L
         private const val TAG = "PlayerActivity"
 
         // Process-wide, so it outlives each PlayerActivity: BACK finishes the player, and the

@@ -40,6 +40,7 @@ import com.nova.browser.catalog.ProgramCards
 import com.nova.browser.catalog.VideoFill
 import com.nova.browser.catalog.ScheduleStore
 import com.nova.browser.stream.DailymotionLink
+import com.nova.browser.ui.DimOverlay
 import com.nova.browser.web.DesktopUserAgent
 import java.io.File
 import java.util.Calendar
@@ -75,6 +76,7 @@ class ChannelActivity : Activity() {
     private lateinit var statusText: TextView
     private lateinit var logoHint: TextView
     private lateinit var retryButton: Button
+    private lateinit var dimOverlay: DimOverlay
 
     /** The channel whose broadcast this is, and the logo distance the viewer set by hand. */
     private var channelId: String = ""
@@ -210,6 +212,8 @@ class ChannelActivity : Activity() {
         statusText = findViewById(R.id.channelStatusText)
         logoHint = findViewById(R.id.channelLogoHint)
         retryButton = findViewById(R.id.channelRetryButton)
+        dimOverlay = findViewById(R.id.dimOverlay)
+        dimOverlay.apply(overlaySettings.dimPercent)
         retryButton.setOnClickListener { channel?.let(::startChannel) }
         // Rotation, a resolution switch or a first layout: the picture rect changed with it.
         playerView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> layoutLogo() }
@@ -356,7 +360,12 @@ class ChannelActivity : Activity() {
         }
         if (logo.parent === target) return
         (logo.parent as? android.view.ViewGroup)?.removeView(logo)
-        target.addView(logo, FrameLayout.LayoutParams(0, 0))
+        // The root's dim overlay is the last child; a screen-pinned logo must stay under it.
+        if (::dimOverlay.isInitialized && target === findViewById<android.view.ViewGroup>(R.id.channelRoot)) {
+            target.addView(logo, target.indexOfChild(dimOverlay).coerceAtLeast(0), FrameLayout.LayoutParams(0, 0))
+        } else {
+            target.addView(logo, FrameLayout.LayoutParams(0, 0))
+        }
     }
 
     /** The distance showing on screen: what the viewer saved, else what the channel file says. */
@@ -640,8 +649,11 @@ class ChannelActivity : Activity() {
             }
         }.also {
             pagePlayer = it
+            // Just below the dim overlay, so the overlay still covers the page player while the
+            // settings panel (added later) stays bright above it.
             root.addView(
                 it,
+                root.indexOfChild(dimOverlay).coerceAtLeast(0),
                 FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT,
                     FrameLayout.LayoutParams.MATCH_PARENT
@@ -677,8 +689,10 @@ class ChannelActivity : Activity() {
             setPadding(28, 16, 28, 16)
         }.also {
             hud = it
+            // Below the dim overlay, like the page player it reports on.
             root.addView(
                 it,
+                root.indexOfChild(dimOverlay).coerceAtLeast(0),
                 FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.WRAP_CONTENT,
                     FrameLayout.LayoutParams.WRAP_CONTENT
@@ -805,6 +819,7 @@ class ChannelActivity : Activity() {
      * channel's own file asks for. Called on every change, so the panel shows its effect at once.
      */
     private fun applyOverlays() {
+        dimOverlay.apply(overlaySettings.dimPercent)
         val current = channel ?: return
         val on = overlaySettings.tickerOn ?: (current.ticker?.enabled == true)
         val mode = overlaySettings.mode ?: current.ticker?.mode ?: TickerMode.MARQUEE

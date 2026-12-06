@@ -132,6 +132,10 @@ class ChannelActivity : Activity() {
     private var pageMode = false
     private var pagePlayer: android.webkit.WebView? = null
 
+    /** A one-line diagnostic HUD over the page player: what stage, and why nothing plays yet. */
+    private var hud: TextView? = null
+    private var lastFailure: String = ""
+
     private val handler = Handler(Looper.getMainLooper())
     // "3:53م": English digits, no seconds, and the Arabic half-day marker right against them.
     private val halfDayPm = "م"
@@ -463,6 +467,7 @@ class ChannelActivity : Activity() {
                     return
                 }
                 val host = playingUrl?.let { android.net.Uri.parse(it).host }.orEmpty()
+                lastFailure = "خطأ المشغّل: ${error.errorCode} · $host"
                 showStatus(getString(R.string.channel_error_code, error.errorCode, host), retry = true)
             }
 
@@ -647,6 +652,7 @@ class ChannelActivity : Activity() {
             view.tag = slot.url
             view.loadUrl(EMBED_PREFIX + videoId + EMBED_PLAY)
         }
+        showHud(root)
         seekPage(liveOffset(offsetSeconds), PAGE_SEEK_TRIES)
     }
 
@@ -655,6 +661,37 @@ class ChannelActivity : Activity() {
         val now = Calendar.getInstance()
         val minute = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE)
         return ChannelLive.playing(slots, minute, now.get(Calendar.SECOND))?.offsetSeconds ?: fallback
+    }
+
+    /**
+     * The diagnostic line: the stage the channel is in, the page's own `<video>` state, and the
+     * last thing the native player complained about. It is what makes a black screen readable.
+     */
+    private fun showHud(root: FrameLayout) {
+        val text = hud ?: TextView(this).apply {
+            textSize = 14f
+            setTextColor(android.graphics.Color.WHITE)
+            setBackgroundColor(0xB3000000.toInt())
+            setPadding(28, 16, 28, 16)
+        }.also {
+            hud = it
+            root.addView(
+                it,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT
+                ).apply { gravity = Gravity.TOP or Gravity.LEFT; topMargin = 20; leftMargin = 20 }
+            )
+        }
+        if (text.text.isNullOrEmpty()) text.text = "المرحلة: تحميل الصفحة…"
+    }
+
+    private fun updateHud(page: String?) {
+        val text = hud ?: return
+        val stage = if (pageMode) "الصفحة" else "المشغّل"
+        val detail = page ?: "…"
+        text.text = "المرحلة: $stage · $detail"
+        text.append(if (lastFailure.isEmpty()) "" else "\n$lastFailure")
     }
 
     /** Moves the page's own `<video>` to the broadcast position, retrying while it boots. */
@@ -672,8 +709,14 @@ class ChannelActivity : Activity() {
                     return 1;
                   } catch (e) { return -1; }
                 })(""" + offsetSeconds + ")"
-            view.evaluateJavascript(script, null)
-            handler.postDelayed({ seekPage(offsetSeconds, tries - 1) }, PAGE_SEEK_MS)
+            view.evaluateJavascript(script) { _ ->
+                view.evaluateJavascript(PROBE_STATE) { state -> updateHud(state) }
+            }
+            handler.postDelayed({ seekPage(offsetSeconds, maxOf(tries - 1, 0)) }, PAGE_SEEK_MS)
+        } else if (pageMode) {
+            // The page is on its own now; the HUD keeps reporting so a stuck picture is readable.
+            view.evaluateJavascript(PROBE_STATE) { state -> updateHud(state) }
+            handler.postDelayed({ seekPage(offsetSeconds, 0) }, PAGE_SEEK_MS)
         }
     }
 
@@ -825,6 +868,12 @@ class ChannelActivity : Activity() {
         status.visibility = View.VISIBLE
         retryButton.visibility = if (retry) View.VISIBLE else View.GONE
         if (retry) retryButton.requestFocus()
+        if (retry) {
+            // A failure on the screen is also written to the HUD, where it can be photographed.
+            lastFailure = message
+            showHud(findViewById(R.id.channelRoot))
+            updateHud(null)
+        }
     }
 
     /** A broadcast has no timeline: the seek keys do nothing, and BACK leaves the channel. */
@@ -973,6 +1022,19 @@ class ChannelActivity : Activity() {
         private const val EMBED_QUERY = "?autoplay=1&mute=1"
         private const val EMBED_PLAY = "?autoplay=1&mute=0"
         private const val PAGE_SEEK_MS = 2_000L
+
+        /** What the page's own video element says about itself, for the HUD. */
+        private val PROBE_STATE = """
+            (function () {
+              try {
+                var vs = document.querySelectorAll('video');
+                var v = vs[0];
+                if (!v) return 'لا عنصر video (' + vs.length + ')';
+                return 'v=' + vs.length + ' rs=' + v.readyState + ' t=' + Math.round(v.currentTime || 0) +
+                  ' paused=' + v.paused + ' err=' + (v.error ? v.error.code : '-') + ' net=' + v.networkState;
+              } catch (e) { return 'js:' + e; }
+            })()
+        """.trimIndent()
         private const val PAGE_SEEK_TRIES = 15
         private const val TICK_MS = 1_000L
 

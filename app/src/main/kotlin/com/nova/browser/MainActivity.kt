@@ -94,6 +94,7 @@ import com.nova.browser.player.PlayerActivity
 import com.nova.browser.remote.RemoteLink
 import com.nova.browser.remote.RemoteLinkDialog
 import com.nova.browser.remote.RemoteLinkHost
+import com.nova.browser.stream.EmbedMediaScanner
 import com.nova.browser.stream.MediaBridge
 import com.nova.browser.stream.MediaHttpProbe
 import com.nova.browser.stream.MediaProbe
@@ -173,6 +174,7 @@ class MainActivity : Activity() {
 
     // Extensionless-URL probing (MediaHttpProbe): one batch per page, off the UI thread.
     private val httpProbe = MediaHttpProbe()
+    private val embedScanner = EmbedMediaScanner()
     private val probeSeen: MutableSet<String> =
         Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
     private var probeToken = 0
@@ -571,6 +573,7 @@ class MainActivity : Activity() {
                 // A probe batch belongs to the page that started it.
                 probeToken++
                 probeSeen.clear()
+                if (::mediaBridge.isInitialized) mediaBridge.clearEmbeds()
                 // Best effort: the new document may not exist yet. Commit and finish apply it again.
                 applyZoomFor(url)
             },
@@ -1848,11 +1851,52 @@ class MainActivity : Activity() {
         val token = ++probeToken
         if (!isWebUrl(webView.url.orEmpty())) return
         uiHandler.postDelayed({
-            if (isDestroyed || webViewGone || token != probeToken) return@postDelayed
-            if (sniffer.hasStream()) return@postDelayed
-            val batch = sniffer.suspectRequests().filter { probeSeen.add(it.url) }
-            if (batch.isNotEmpty()) probeBatch(batch, token)
+            if (!probeAlive(token) || sniffer.hasStream()) return@postDelayed
+            // Ask the live DOM what the page already knows: a player list in its JSON, a config
+            // built after the last sweep, and the embed each unopened server sits behind.
+            webView.evaluateJavascript(HARVEST_SCRIPT, null)
+            uiHandler.postDelayed({ afterHarvest(token) }, HARVEST_GRACE_MS)
         }, STREAM_PROBE_DELAY_MS)
+    }
+
+    private fun afterHarvest(token: Int) {
+        if (!probeAlive(token)) return
+        if (sniffer.hasStream()) {
+            showChip()
+            return
+        }
+        // Nothing playable yet: read the player pages this one lists but never opened, then probe
+        // whatever extensionless URLs the page requested. Both run off the UI thread.
+        val embeds = if (::mediaBridge.isInitialized) mediaBridge.embedUrls() else emptyList()
+        if (embeds.isNotEmpty()) scanEmbeds(embeds, token)
+        val batch = sniffer.suspectRequests().filter { probeSeen.add(it.url) }
+        if (batch.isNotEmpty()) probeBatch(batch, token)
+    }
+
+    private fun probeAlive(token: Int): Boolean = !isDestroyed && !webViewGone && token == probeToken
+
+    /**
+     * Fetches the page's embed pages and keeps whatever streams they name. This is what makes a
+     * site with several servers work without touching one: each server's `iframe` is a URL, and
+     * its HTML carries the stream the player would have requested had the user clicked it.
+     */
+    private fun scanEmbeds(embeds: List<String>, token: Int) {
+        val pool = Executors.newSingleThreadExecutor()
+        pool.execute {
+            val found = try {
+                embedScanner.scan(embeds) { url -> sniffer.embedHeaders(url) }
+            } catch (e: Exception) {
+                Log.d(TAG, "embed scan failed", e)
+                emptyList()
+            }
+            if (found.isEmpty()) return@execute
+            uiHandler.post {
+                if (!probeAlive(token)) return@post
+                found.forEach { sniffer.onEmbedStream(it.url, it.kind, it.referer) }
+                showChip()
+            }
+        }
+        pool.shutdown()
     }
 
     private fun probeBatch(batch: List<PlaybackRequest>, token: Int) {
@@ -2209,6 +2253,8 @@ class MainActivity : Activity() {
         private const val CHIP_TIMEOUT_MS = 45_000L
         private const val PROBE_LATE_DELAY_MS = 2_500L
         private const val STREAM_PROBE_DELAY_MS = 3_000L
+        private const val HARVEST_GRACE_MS = 800L
+        private const val HARVEST_SCRIPT = "window.__novaHarvest&&window.__novaHarvest()"
         private const val PROBE_THREADS = 3
         /** How long the net-error half of a retried 5xx stays quiet. */
         private const val HTTP_RETRY_WINDOW_MS = 6_000L

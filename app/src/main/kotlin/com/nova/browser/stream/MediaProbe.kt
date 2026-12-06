@@ -239,6 +239,73 @@ object MediaProbe {
               sweepTimeline();
             }
 
+            // The page's own data: server-rendered JSON, inline player configs, and one embed per
+            // server. Reading it is how a site with several sources is understood with no per-site
+            // rule at all — media URL shapes are the whole vocabulary. Each script's text is
+            // scanned (a player list usually sits in one), and every iframe/embed source is handed
+            // to the app, which fetches it and reads the page behind it.
+            var HARVEST_TOKEN = /(?:https?:)?\/\/[^\s"'`<>(){}|\\]{2,600}?\.(?:m3u8|mpd|mp4|m4v|webm|mkv|flv|mov|avi|wmv|m2ts|ts|m4s)(?:[?#][^\s"'`<>(){}|\\]*)?|\/[^\s"'`<>(){}|\\]{2,600}?\.(?:m3u8|mpd|mp4|m4v|webm|mkv|flv|mov|avi|wmv|m2ts|ts|m4s)(?:[?#][^\s"'`<>(){}|\\]*)?/gi;
+
+            function absoluteUrl(value) {
+              try {
+                var u = String(value);
+                if (/^\/\//.test(u)) u = location.protocol + u;
+                return new URL(u, location.href).href;
+              } catch (e) {
+                return null;
+              }
+            }
+
+            function harvestText(text) {
+              try {
+                if (!text || text.length > 400000) return;
+                var clean = String(text).replace(/\\\//g, '/').replace(/&amp;/g, '&');
+                var found = 0;
+                var m;
+                HARVEST_TOKEN.lastIndex = 0;
+                while ((m = HARVEST_TOKEN.exec(clean)) !== null && found < 20) {
+                  var url = absoluteUrl(m[0]);
+                  if (url) { found++; report(url, null); }
+                }
+              } catch (e) {}
+            }
+
+            function harvestEmbeds(root) {
+              try {
+                if (!root || typeof root.querySelectorAll !== 'function') return;
+                var nodes = root.querySelectorAll('iframe[src], embed[src], object[data]');
+                for (var i = 0; i < nodes.length && i < 12; i++) {
+                  var raw = nodes[i].getAttribute('src') || nodes[i].getAttribute('data');
+                  var url = absoluteUrl(raw);
+                  if (!url || !/^https?:/i.test(url)) continue;
+                  try {
+                    if (window.NovaMedia && typeof window.NovaMedia.embed === 'function') {
+                      window.NovaMedia.embed(url);
+                    }
+                  } catch (e) {}
+                }
+              } catch (e) {}
+            }
+
+            function harvest() {
+              try {
+                var scripts = document.getElementsByTagName('script');
+                for (var i = 0; i < scripts.length && i < 40; i++) {
+                  try { harvestText(scripts[i].textContent); } catch (e) {}
+                }
+              } catch (e) {}
+              harvestEmbeds(document);
+              // Same-origin frames only, as elsewhere: another origin throws and is skipped.
+              try {
+                var frames = window.frames;
+                for (var f = 0; f < (frames ? frames.length : 0); f++) {
+                  try { harvestEmbeds(frames[f].document); } catch (e) {}
+                }
+              } catch (e) {}
+            }
+
+            window.__novaHarvest = harvest;
+
             try {
               var events = ['play', 'loadstart', 'loadedmetadata', 'durationchange'];
               for (var i = 0; i < events.length; i++) {
@@ -269,7 +336,9 @@ object MediaProbe {
             // when no DOM mutation announces it.
             try {
               var sweeps = [1200, 3000, 6000, 10000];
-              for (var s = 0; s < sweeps.length; s++) setTimeout(scan, sweeps[s]);
+              for (var s = 0; s < sweeps.length; s++) {
+                setTimeout(function () { scan(); harvest(); }, sweeps[s]);
+              }
             } catch (e) {}
           } catch (e) {}
         })();

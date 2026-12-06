@@ -268,6 +268,28 @@ class StreamSniffer(
         collect(StreamCandidate(url, kind, seq.incrementAndGet(), headers))
     }
 
+    /**
+     * A stream found behind an embed page the app fetched itself ([EmbedMediaScanner]). That page
+     * is the correct Referer — a CDN behind an embedded player gates on the iframe's origin, not
+     * on the top-level page's, and [PlaybackHeaders] derives the Origin from it.
+     */
+    fun onEmbedStream(url: String, kind: MediaUrlClassifier.MediaKind, embedUrl: String) {
+        if (kind !in PLAYABLE) return
+        if (MediaUrlClassifier.isAdHost(url)) return
+        val headers = if (embedUrl.isEmpty()) emptyMap() else mapOf("Referer" to embedUrl)
+        collect(StreamCandidate(url, kind, seq.incrementAndGet(), headers))
+    }
+
+    /**
+     * The headers the app itself fetches an embed page with: the page as Referer, the browser's
+     * agent, and only this host's cookies.
+     */
+    fun embedHeaders(embedUrl: String): Map<String, String> {
+        val cookie = CookieManager.getInstance().getCookie(embedUrl)
+        return PlaybackHeaders.build(embedUrl, pageUrl, userAgent(), emptyMap())
+            .let { if (!cookie.isNullOrEmpty()) it + ("Cookie" to cookie) else it }
+    }
+
     private fun requestFor(candidate: StreamCandidate): PlaybackRequest {
         val cookie = CookieManager.getInstance().getCookie(candidate.url)
         val headers = PlaybackHeaders.build(candidate.url, pageUrl, userAgent(), candidate.headers)

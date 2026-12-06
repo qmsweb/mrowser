@@ -271,3 +271,16 @@ val exo = ExoPlayer.Builder(this, renderers)
   آخر مستقر يدعم minSdk 23.
 - **[libVLC](https://code.videolan.org/videolan/vlc-android)** (LGPL-2.1) و
   **[mpvKt](https://github.com/abdallahmehiz/mpvKt)** (Apache-2.0): خيارا المحرك الاحتياطي، مؤجَّلان.
+
+### v2.8.2 — استخراج عام من بيانات الصفحة (لا قواعد لكل موقع)
+- `MediaProbe.harvest` (يُستدعى عبر `window.__novaHarvest` وفي كل مسح دوري): يقرأ نص كل `<script>`
+  (حتى 40) باحثًا عن روابط وسائط بأي شكل (`https`, `//`, `/`)، ويفكّ `\/` و`&amp;`، ويرفع كل
+  `iframe/embed/object` إلى `MediaBridge.embed`.
+- `PageMediaScan` (نقي): استخراج روابط الوسائط والإطارات من HTML أي صفحة، وتجاهل المقاطع والترجمات والإعلانات.
+- `EmbedMediaScanner` + `HttpPageFetch`: يجلب حتى 4 صفحات مشغّل مدمجة بهيدرز الصفحة وكوكيز
+  كل مضيف (حد 512KB، نص فقط؛ رد `video/*` يعني أنه البث نفسه)، ويتابع مستوى تداخل واحدًا،
+  ويضيف النتيجة بـ Referer صفحة الإطار — لذلك يعمل «السيرفر الثاني» بلا نقر.
+- حدّ التكلفة: يعمل فقط بعد انتهاء الصفحة و3 ثوانٍ، وفقط إذا لم يُعثر على بث.
+
+### v2.8.1 — 5xx بلا جسم يُعاد تلقائيًا
+- `AutoRetry.shouldRetryHttp`: 5xx تُعاد مرتين (500ms ثم 1500ms) قبل شاشة الخطأ، و4xx لا تُعاد.

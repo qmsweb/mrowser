@@ -104,6 +104,15 @@ class HiddenStreamBrowser(private val context: Context) {
                     return null
                 }
 
+                /** Never leave the channel: a promo overlay's `intent://` would open the Play Store. */
+                override fun shouldOverrideUrlLoading(
+                    view: WebView?,
+                    request: WebResourceRequest?
+                ): Boolean {
+                    val scheme = request?.url?.scheme?.lowercase()
+                    return scheme != "http" && scheme != "https"
+                }
+
                 // A player that keeps its manifest out of the network (a JSON blob, a script
                 // variable) names it to nobody; the page's own resources and HTML still do.
                 override fun onPageFinished(view: WebView?, url: String?) {

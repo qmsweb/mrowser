@@ -619,7 +619,20 @@ class ChannelActivity : Activity() {
             settings.domStorageEnabled = true
             settings.mediaPlaybackRequiresUserGesture = false
             settings.userAgentString = DesktopUserAgent.CLEAN_CHROME
+            settings.setSupportMultipleWindows(false)
+            settings.javaScriptCanOpenWindowsAutomatically = false
             setBackgroundColor(android.graphics.Color.BLACK)
+            // A page that clicks through to an app (`intent://`, `market://`, a promo overlay)
+            // must not leave the channel: the system would put an "open with" dialog over it.
+            webViewClient = object : android.webkit.WebViewClient() {
+                override fun shouldOverrideUrlLoading(
+                    view: android.webkit.WebView?,
+                    request: android.webkit.WebResourceRequest?
+                ): Boolean {
+                    val scheme = request?.url?.scheme?.lowercase()
+                    return scheme != "http" && scheme != "https"
+                }
+            }
         }.also {
             pagePlayer = it
             root.addView(

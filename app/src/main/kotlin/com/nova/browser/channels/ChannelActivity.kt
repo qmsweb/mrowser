@@ -108,6 +108,15 @@ class ChannelActivity : Activity() {
     private val resolved = HashMap<String, String>()
     private var resolving: String? = null
 
+    /**
+     * Slots whose manifest came from the metadata endpoint — the cheap path, tried first. When one
+     * of them fails to play, the whole channel switches to the browser path: a page that mints its
+     * own session URL is not going to answer the same way twice.
+     */
+    private val fromMetadata = HashSet<String>()
+    private var browserOnly = false
+    private var browser: HiddenStreamBrowser? = null
+
     private val handler = Handler(Looper.getMainLooper())
     // "3:53م": English digits, no seconds, and the Arabic half-day marker right against them.
     private val halfDayPm = "م"
@@ -422,7 +431,14 @@ class ChannelActivity : Activity() {
             override fun onPlayerError(error: PlaybackException) {
                 // A manifest that died mid-episode is re-resolved by the retry, not replayed.
                 resolved.clear()
-                showStatus(getString(R.string.channel_error), retry = true)
+                val slot = onAirUrl
+                if (slot != null && fromMetadata.remove(slot)) {
+                    // The metadata URL was refused: from here the page itself names the stream.
+                    browserOnly = true
+                    syncSchedule(force = true)
+                    return
+                }
+                showStatus(getString(R.string.channel_error_code, error.errorCode), retry = true)
             }
 
             // A clip shorter than its slot runs out mid-programme: a real channel would still be
@@ -482,9 +498,13 @@ class ChannelActivity : Activity() {
         }
         resolved[slot.url]?.let { start(it, offsetSeconds); return }
         if (resolving == slot.url) return
+        showStatus(getString(R.string.channel_loading))
+        if (browserOnly) {
+            resolveInBrowser(slot, videoId, offsetSeconds)
+            return
+        }
         val executor = io ?: return
         resolving = slot.url
-        showStatus(getString(R.string.channel_loading))
         executor.execute {
             val stream = ChannelFetcher.fetch(DailymotionLink.metadataUrl(videoId))
                 ?.let(DailymotionLink::playableUrl)
@@ -496,16 +516,43 @@ class ChannelActivity : Activity() {
                     return@post
                 }
                 resolved[slot.url] = stream
+                fromMetadata += slot.url
                 // The clock may have moved to another programme while the page was being read.
                 if (onAirUrl != slot.url) return@post
-                status.visibility = View.GONE
-                val now = Calendar.getInstance()
-                val minute = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE)
-                val offset = ChannelLive.playing(slots, minute, now.get(Calendar.SECOND))
-                    ?.offsetSeconds ?: offsetSeconds
-                start(stream, offset)
+                play(stream, offsetSeconds)
             }
         }
+    }
+
+    /**
+     * Asks the page itself: the embed is loaded in an offscreen, muted WebView and the first
+     * manifest it requests is the stream. Slow (a page has to boot) but it is the path the browser
+     * already plays, so it is the one that works where the metadata URL is refused.
+     */
+    private fun resolveInBrowser(slot: ChannelSlot, videoId: String, offsetSeconds: Long) {
+        resolving = slot.url
+        val view = browser ?: HiddenStreamBrowser(this).also { browser = it }
+        view.resolve(EMBED_PREFIX + videoId + EMBED_QUERY) { stream ->
+            if (isFinishing || isDestroyed) return@resolve
+            resolving = null
+            if (stream == null) {
+                if (onAirUrl == slot.url) showStatus(getString(R.string.channel_error), retry = true)
+                return@resolve
+            }
+            resolved[slot.url] = stream
+            if (onAirUrl != slot.url) return@resolve
+            play(stream, offsetSeconds)
+        }
+    }
+
+    /** Plays [url] at the live position the clock gives, and clears the loading message. */
+    private fun play(url: String, fallbackOffsetSeconds: Long) {
+        status.visibility = View.GONE
+        val now = Calendar.getInstance()
+        val minute = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE)
+        val offset = ChannelLive.playing(slots, minute, now.get(Calendar.SECOND))
+            ?.offsetSeconds ?: fallbackOffsetSeconds
+        start(url, offset)
     }
 
     /** Hands one URL to the player at the broadcast position, replacing whatever was on. */
@@ -770,6 +817,8 @@ class ChannelActivity : Activity() {
         handler.removeCallbacks(newsRefresher)
         handler.removeCallbacks(cardsRefresher)
         newsTicker.stop()
+        browser?.cancel()
+        browser = null
         playerView.player = null
         player?.release()
         player = null
@@ -779,6 +828,10 @@ class ChannelActivity : Activity() {
 
     companion object {
         const val EXTRA_CHANNEL_ID = "channel_id"
+
+        /** The embed player, which is what asks for a stream without a watch page's furniture. */
+        private const val EMBED_PREFIX = "https://www.dailymotion.com/embed/video/"
+        private const val EMBED_QUERY = "?autoplay=1&mute=1"
         private const val TICK_MS = 1_000L
 
         /** How often the channel file is re-read while the channel plays: an edit lands within it. */

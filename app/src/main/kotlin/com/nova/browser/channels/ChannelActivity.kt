@@ -512,7 +512,7 @@ class ChannelActivity : Activity() {
                 resolving = null
                 if (isFinishing || isDestroyed) return@post
                 if (stream == null) {
-                    if (onAirUrl == slot.url) showStatus(getString(R.string.channel_error), retry = true)
+                    if (onAirUrl == slot.url) showStatus(getString(R.string.channel_error_meta), retry = true)
                     return@post
                 }
                 resolved[slot.url] = stream
@@ -531,18 +531,39 @@ class ChannelActivity : Activity() {
      */
     private fun resolveInBrowser(slot: ChannelSlot, videoId: String, offsetSeconds: Long) {
         resolving = slot.url
+        val root = findViewById<FrameLayout>(R.id.channelRoot)
         val view = browser ?: HiddenStreamBrowser(this).also { browser = it }
-        view.resolve(EMBED_PREFIX + videoId + EMBED_QUERY) { stream ->
-            if (isFinishing || isDestroyed) return@resolve
-            resolving = null
-            if (stream == null) {
-                if (onAirUrl == slot.url) showStatus(getString(R.string.channel_error), retry = true)
-                return@resolve
+        // The watch page is what the browser itself already plays here; the embed is the lighter,
+        // quieter retry when the page hands over nothing.
+        view.resolve(slot.url, root) first@{ stream ->
+            if (isFinishing || isDestroyed) return@first
+            if (stream != null) {
+                useBrowserStream(slot, stream, offsetSeconds)
+                return@first
             }
-            resolved[slot.url] = stream
-            if (onAirUrl != slot.url) return@resolve
-            play(stream, offsetSeconds)
+            if (onAirUrl != slot.url) {
+                resolving = null
+                return@first
+            }
+            view.resolve(EMBED_PREFIX + videoId + EMBED_QUERY, root) second@{ embedded ->
+                if (isFinishing || isDestroyed) return@second
+                if (embedded != null) {
+                    useBrowserStream(slot, embedded, offsetSeconds)
+                } else {
+                    resolving = null
+                    if (onAirUrl == slot.url) {
+                        showStatus(getString(R.string.channel_error_page), retry = true)
+                    }
+                }
+            }
         }
+    }
+
+    private fun useBrowserStream(slot: ChannelSlot, stream: String, offsetSeconds: Long) {
+        resolving = null
+        resolved[slot.url] = stream
+        if (onAirUrl != slot.url) return
+        play(stream, offsetSeconds)
     }
 
     /** Plays [url] at the live position the clock gives, and clears the loading message. */

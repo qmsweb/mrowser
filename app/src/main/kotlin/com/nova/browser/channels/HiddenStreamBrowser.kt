@@ -5,8 +5,8 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
-import android.view.View
 import android.view.ViewGroup
+import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -15,21 +15,24 @@ import com.nova.browser.stream.MediaUrlClassifier
 import com.nova.browser.web.DesktopUserAgent
 
 /**
- * Resolves a watch page into a stream URL by playing it in an offscreen WebView and watching what
- * it requests.
+ * Resolves a watch page into a stream URL by playing it in a WebView and watching what it requests.
  *
  * A page like `dailymotion.com/video/<id>` mints a signed manifest URL for the session that loads
- * it, and its CDN refuses the same URL from a colder client. Loading the page's embed and taking
- * the manifest it asks for reproduces the browser exactly — the same cookies, the same
- * User-Agent, the same request order — which is the path the browser itself already plays.
+ * it, and its CDN refuses that URL from a colder client. Loading the page and taking the manifest
+ * it asks for reproduces the browser exactly — the same cookies, the same User-Agent, the same
+ * request order — which is the path the browser itself already plays.
  *
- * The WebView is never attached (its size is set directly), it is muted the moment it starts, and
- * it is torn down as soon as a stream is named or the clock runs out.
+ * The view is attached **inside the caller's own window, under its picture**: a detached WebView is
+ * a hidden document, and a player that sees `document.hidden` never starts, so no manifest is ever
+ * requested. Attached-but-covered is visible to the page and invisible to the viewer. It is muted
+ * from the first frame and torn down as soon as a stream is named.
  */
 class HiddenStreamBrowser(private val context: Context) {
 
     private var webView: WebView? = null
+    private var host: ViewGroup? = null
     private var finished = false
+
     @Volatile
     private var fallback: String? = null
     private var onResult: (String?) -> Unit = {}
@@ -48,13 +51,37 @@ class HiddenStreamBrowser(private val context: Context) {
 
     private val timeout = Runnable { finish(null) }
 
-    /** Starts the page; [onResult] is called once with a stream URL, or null. Main thread. */
+    /** Reads the manifest out of whatever the page already loaded or embedded in itself. */
+    private val scanTick = object : Runnable {
+        override fun run() {
+            webView?.evaluateJavascript(StreamHarvest.SCRIPT, null)
+            if (!finished) handler.postDelayed(this, SCAN_MS)
+        }
+    }
+
+    private class Bridge(private val owner: HiddenStreamBrowser) {
+        @JavascriptInterface
+        fun report(url: String) {
+            owner.offer(url)
+        }
+    }
+
+    /**
+     * Loads [pageUrl] under everything else in [parent] and calls [onResult] once with a stream URL
+     * or null. Main thread only.
+     */
     @SuppressLint("SetJavaScriptEnabled")
-    fun resolve(pageUrl: String, timeoutMs: Long = TIMEOUT_MS, onResult: (String?) -> Unit) {
+    fun resolve(
+        pageUrl: String,
+        parent: ViewGroup,
+        timeoutMs: Long = TIMEOUT_MS,
+        onResult: (String?) -> Unit
+    ) {
         cancel()
         this.onResult = onResult
         finished = false
         fallback = null
+        host = parent
         val view = WebView(context).apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
@@ -68,14 +95,24 @@ class HiddenStreamBrowser(private val context: Context) {
                     request?.url?.toString()?.let { offer(it) }
                     return null
                 }
+
+                // A player that keeps its manifest out of the network (a JSON blob, a script
+                // variable) names it to nobody; the page's own resources and HTML still do.
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    super.onPageFinished(view, url)
+                    handler.postDelayed(scanTick, SCAN_MS)
+                }
             }
-            // Laid out but never attached: the page must believe it is on a screen to start.
-            measure(
-                View.MeasureSpec.makeMeasureSpec(SCREEN_W, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(SCREEN_H, View.MeasureSpec.EXACTLY)
-            )
-            layout(0, 0, SCREEN_W, SCREEN_H)
+            addJavascriptInterface(Bridge(this@HiddenStreamBrowser), BRIDGE)
         }
+        parent.addView(
+            view,
+            0,
+            ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
         webView = view
         view.loadUrl(pageUrl)
         handler.postDelayed(muteTick, MUTE_MS)
@@ -100,6 +137,7 @@ class HiddenStreamBrowser(private val context: Context) {
         if (finished) return
         finished = true
         handler.removeCallbacks(muteTick)
+        handler.removeCallbacks(scanTick)
         handler.removeCallbacks(timeout)
         val answer = url ?: fallback
         val callback = onResult
@@ -112,6 +150,7 @@ class HiddenStreamBrowser(private val context: Context) {
     fun cancel() {
         finished = true
         handler.removeCallbacks(muteTick)
+        handler.removeCallbacks(scanTick)
         handler.removeCallbacks(timeout)
         onResult = {}
         destroy()
@@ -121,20 +160,22 @@ class HiddenStreamBrowser(private val context: Context) {
         val view = webView ?: return
         webView = null
         try {
-            (view.parent as? ViewGroup)?.removeView(view)
+            host?.removeView(view)
             view.stopLoading()
             view.loadUrl("about:blank")
             view.destroy()
         } catch (e: Exception) {
             Log.w(TAG, "web view teardown: ${e.message}")
         }
+        host = null
     }
 
     private companion object {
         const val TAG = "HiddenStreamBrowser"
-        const val TIMEOUT_MS = 25_000L
+        const val TIMEOUT_MS = 20_000L
         const val MUTE_MS = 400L
-        const val SCREEN_W = 1280
-        const val SCREEN_H = 720
+        const val SCAN_MS = 2_000L
+        const val BRIDGE = "NovaStream"
+
     }
 }

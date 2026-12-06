@@ -131,6 +131,8 @@
     <string name="channel_error">تعذّر تشغيل البث.</string>
     <!-- رمز خطأ المشغّل، ليُقرأ على الشاشة بدل التخمين في السجلات. -->
     <string name="channel_error_code">تعذّر تشغيل البث (رمز %1$d)</string>
+    <string name="channel_error_meta">تعذّر تشغيل البث — لم تُقرأ بيانات الحلقة</string>
+    <string name="channel_error_page">تعذّر تشغيل البث — الصفحة لم تُنتج رابطًا</string>
     <string name="channel_retry">إعادة المحاولة</string>
     <string name="channel_logo_hint">موضع الشعار من اليمين: %1$d — يمين/يسار للتعديل، OK للحفظ، رجوع للإلغاء</string>
 

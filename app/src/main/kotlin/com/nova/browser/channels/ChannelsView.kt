@@ -75,7 +75,9 @@ class ChannelsView @JvmOverloads constructor(
         v.findViewById<TextView>(R.id.channelName).text = channel.name
         val logo = v.findViewById<ImageView>(R.id.channelLogo)
         val fallback = v.findViewById<ImageView>(R.id.channelFallback)
-        val logoUrl = channel.logo?.url.orEmpty()
+        // The cover is the tile's artwork; the logo (often a transparent wordmark) is the fallback
+        // and the mark the player draws over the picture.
+        val logoUrl = channel.cover ?: channel.logo?.url.orEmpty()
         if (logoUrl.isNotBlank()) {
             FaviconLoader.load(context, logoUrl, logoUrl) { bitmap ->
                 if (bitmap != null && v.tag == channel.id) {

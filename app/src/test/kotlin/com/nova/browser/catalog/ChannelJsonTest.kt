@@ -46,6 +46,23 @@ class ChannelJsonTest {
         assertEquals(110, d.size)
     }
 
+    @Test fun `a cover is read, and survives the round trip to the disk cache`() {
+        val doc = """
+            {"channels":[{"id":"a","name":"أ","schedule":"https://cdn.net/a.json",
+              "logo":"https://x.net/a.png","cover":"https://x.net/a-cover.png"}]}
+        """
+        val catalog = ChannelJson.parse(doc)!!
+        assertEquals("https://x.net/a-cover.png", catalog.channels[0].cover)
+        val again = ChannelJson.parse(ChannelJson.toJson(catalog))!!
+        assertEquals("https://x.net/a-cover.png", again.channels[0].cover)
+        assertEquals("https://x.net/a.png", again.channels[0].logo?.url)
+    }
+
+    @Test fun `a channel without a cover keeps null`() {
+        val doc = """{"channels":[{"id":"a","name":"أ","schedule":"https://cdn.net/a.json"}]}"""
+        assertNull(ChannelJson.parse(doc)!!.channels[0].cover)
+    }
+
     @Test fun `the clock is on unless the lineup file turns it off`() {
         val doc = """
             {"channels":[

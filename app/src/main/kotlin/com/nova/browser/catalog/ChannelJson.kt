@@ -13,6 +13,12 @@ data class Channel(
     val id: String,
     val name: String,
     val logo: ChannelLogo?,
+    /**
+     * The artwork the channel wears in the lineup (its "cover"): a poster-shaped image, which the
+     * tile prefers over [logo] because a logo written on a transparent background leaves the tile
+     * half empty. Null = the tile uses the logo, as it always did.
+     */
+    val cover: String? = null,
     /** Where this channel's schedule lives: an absolute URL, or a path under the catalog folder. */
     val scheduleUrl: String,
     /** Whether the player shows its clock; the lineup file decides, and defaults to on. */
@@ -77,6 +83,7 @@ object ChannelJson {
                 id = id,
                 name = name,
                 logo = parseLogo(o.opt("logo")),
+                cover = o.optString("cover").trim().ifEmpty { null },
                 scheduleUrl = schedule,
                 showClock = o.optBoolean("clock", true),
                 fill = VideoFill.of(o.optString("fill").ifBlank { o.optString("resize") }),
@@ -137,6 +144,7 @@ object ChannelJson {
             append("{\"id\":\"").append(esc(channel.id))
             append("\",\"name\":\"").append(esc(channel.name))
             append("\",\"logo\":").append(logoJson(channel.logo))
+            channel.cover?.let { append(",\"cover\":\"").append(esc(it)).append("\"") }
             append(",\"schedule\":\"").append(esc(channel.scheduleUrl)).append("\"")
             if (!channel.showClock) append(",\"clock\":false")
             channel.fill?.let { append(",\"fill\":\"").append(it.key).append("\"") }

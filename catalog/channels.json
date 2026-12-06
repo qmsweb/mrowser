@@ -1,5 +1,5 @@
 {
-  "version": 17,
+  "version": 18,
   "note": "Order, names, logos and each channel's optional news ticker. Each channel's programmes live in their own file under catalog/channels/; demo.json is a template that no channel points at.",
   "channels": [
     {
@@ -66,10 +66,11 @@
       "logo": {
         "url": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/logos/nelly.png",
         "anchor": "topRight",
-        "right": 35,
-        "top": 35,
-        "size": 88
+        "right": 40,
+        "top": 40,
+        "size": 140
       },
+      "cover": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/covers/nelly.png",
       "schedule": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/channels/nelly.json",
       "clock": false
     }

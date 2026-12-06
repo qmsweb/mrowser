@@ -1,5 +1,5 @@
 {
-  "version": 16,
+  "version": 17,
   "note": "Order, names, logos and each channel's optional news ticker. Each channel's programmes live in their own file under catalog/channels/; demo.json is a template that no channel points at.",
   "channels": [
     {
@@ -59,6 +59,19 @@
         "hold": 4
       },
       "fill": "fill"
+    },
+    {
+      "id": "nelly",
+      "name": "نيللي وشريهان",
+      "logo": {
+        "url": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/logos/nelly.png",
+        "anchor": "topRight",
+        "right": 35,
+        "top": 35,
+        "size": 88
+      },
+      "schedule": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/channels/nelly.json",
+      "clock": false
     }
   ]
 }

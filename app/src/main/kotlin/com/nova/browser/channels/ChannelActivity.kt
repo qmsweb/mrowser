@@ -22,6 +22,7 @@ import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -38,6 +39,7 @@ import com.nova.browser.catalog.ChannelStore
 import com.nova.browser.catalog.ProgramCards
 import com.nova.browser.catalog.VideoFill
 import com.nova.browser.catalog.ScheduleStore
+import com.nova.browser.stream.DailymotionLink
 import com.nova.browser.web.DesktopUserAgent
 import java.io.File
 import java.util.Calendar
@@ -101,6 +103,10 @@ class ChannelActivity : Activity() {
     /** The slot on air, so a schedule change is noticed once; and its URL, so a retry is a retry. */
     private var onAirIndex = -1
     private var onAirUrl: String? = null
+
+    /** Manifests already resolved for a slot's page URL, and the one being resolved right now. */
+    private val resolved = HashMap<String, String>()
+    private var resolving: String? = null
 
     private val handler = Handler(Looper.getMainLooper())
     // "3:53م": English digits, no seconds, and the Arabic half-day marker right against them.
@@ -397,13 +403,25 @@ class ChannelActivity : Activity() {
             .setConnectTimeoutMs(CONNECT_TIMEOUT_MS)
             .setReadTimeoutMs(READ_TIMEOUT_MS)
             .setAllowCrossProtocolRedirects(true)
-        val source = DefaultMediaSourceFactory(DefaultDataSource.Factory(this, http))
+        val base = DefaultDataSource.Factory(this, http)
+        // Dailymotion's CDN refuses a request shaped like a hotlink: its own player's origin and
+        // referer ride along on every manifest and segment, and on nothing else.
+        val tagged = ResolvingDataSource.Factory(base) { spec ->
+            if (DailymotionLink.isCdnHost(spec.uri.toString())) {
+                spec.withRequestHeaders(DailymotionLink.requestHeaders())
+            } else {
+                spec
+            }
+        }
+        val source = DefaultMediaSourceFactory(tagged)
         val exo = ExoPlayer.Builder(this)
             .setMediaSourceFactory(source)
             .build()
         exo.playWhenReady = true
         exo.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
+                // A manifest that died mid-episode is re-resolved by the retry, not replayed.
+                resolved.clear()
                 showStatus(getString(R.string.channel_error), retry = true)
             }
 
@@ -445,8 +463,56 @@ class ChannelActivity : Activity() {
         }
         onAirIndex = onAir.index
         onAirUrl = slot.url
-        val item = MediaItem.Builder().setUri(slot.url).build()
-        exo.setMediaItem(item, onAir.offsetSeconds * 1000L)
+        playSlot(slot, onAir.offsetSeconds)
+    }
+
+    /**
+     * Puts [slot] on screen at [offsetSeconds]. A direct media URL goes to the player as it is; a
+     * Dailymotion watch page carries no stream of its own, so its manifest is fetched first (the
+     * signed URL expires, so it cannot live in the channel file) and the position is re-read from
+     * the clock once it arrives. Resolved manifests are kept per slot: the next round of the
+     * schedule reuses one instead of asking again.
+     */
+    private fun playSlot(slot: ChannelSlot, offsetSeconds: Long) {
+        if (player == null) return
+        val videoId = DailymotionLink.videoId(slot.url)
+        if (videoId == null) {
+            start(slot.url, offsetSeconds)
+            return
+        }
+        resolved[slot.url]?.let { start(it, offsetSeconds); return }
+        if (resolving == slot.url) return
+        val executor = io ?: return
+        resolving = slot.url
+        showStatus(getString(R.string.channel_loading))
+        executor.execute {
+            val stream = ChannelFetcher.fetch(DailymotionLink.metadataUrl(videoId))
+                ?.let(DailymotionLink::playableUrl)
+            handler.post {
+                resolving = null
+                if (isFinishing || isDestroyed) return@post
+                if (stream == null) {
+                    if (onAirUrl == slot.url) showStatus(getString(R.string.channel_error), retry = true)
+                    return@post
+                }
+                resolved[slot.url] = stream
+                // The clock may have moved to another programme while the page was being read.
+                if (onAirUrl != slot.url) return@post
+                status.visibility = View.GONE
+                val now = Calendar.getInstance()
+                val minute = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE)
+                val offset = ChannelLive.playing(slots, minute, now.get(Calendar.SECOND))
+                    ?.offsetSeconds ?: offsetSeconds
+                start(stream, offset)
+            }
+        }
+    }
+
+    /** Hands one URL to the player at the broadcast position, replacing whatever was on. */
+    private fun start(url: String, offsetSeconds: Long) {
+        val exo = player ?: return
+        val item = MediaItem.Builder().setUri(url).build()
+        exo.setMediaItem(item, offsetSeconds * 1000L)
         exo.prepare()
         exo.play()
     }

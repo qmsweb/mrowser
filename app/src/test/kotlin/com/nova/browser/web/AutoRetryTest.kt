@@ -27,6 +27,22 @@ class AutoRetryTest {
     }
 
     @Test
+    fun `a 5xx without a body is retried, a 4xx never`() {
+        assertTrue(AutoRetry.shouldRetryHttp(503, attempts = 0))
+        assertTrue(AutoRetry.shouldRetryHttp(500, attempts = AutoRetry.MAX_ATTEMPTS - 1))
+        assertFalse(AutoRetry.shouldRetryHttp(502, attempts = AutoRetry.MAX_ATTEMPTS))
+        assertFalse(AutoRetry.shouldRetryHttp(404, attempts = 0))
+        assertFalse(AutoRetry.shouldRetryHttp(403, attempts = 0))
+        assertFalse(AutoRetry.shouldRetryHttp(301, attempts = 0))
+    }
+
+    @Test fun `a 5xx retry waits less than a connection one`() {
+        assertTrue(AutoRetry.httpDelayMs(0) < AutoRetry.delayMs(0))
+        assertTrue(AutoRetry.httpDelayMs(0) < AutoRetry.httpDelayMs(1))
+        assertEquals(AutoRetry.httpDelayMs(1), AutoRetry.httpDelayMs(5))
+    }
+
+    @Test
     fun `an empty response is a connection failure, not an unknown error`() {
         assertEquals(PageErrorKind.CONNECTION, PageError.classify(-1, "net::ERR_EMPTY_RESPONSE"))
         assertEquals(

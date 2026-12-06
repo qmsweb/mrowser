@@ -267,6 +267,14 @@ class MainActivity : Activity() {
     private var httpErrorAction = PageError.HttpErrorAction.IGNORE
     private var emptyPageCheck: Runnable? = null
 
+    /**
+     * When a 5xx auto-retry was scheduled. Chromium reports that same response twice — as an HTTP
+     * error and then as `ERR_HTTP_RESPONSE_CODE_FAILURE` — so the net-error half is ignored while
+     * the retry is in flight; it expires rather than being cleared, because the two reports can
+     * arrive in either order around `onPageStarted`.
+     */
+    private var httpRetryUntilMs = 0L
+
     /** Bumped by every navigation start, so a late empty-page answer for an old page is dropped. */
     private var navigation = 0
 
@@ -327,6 +335,9 @@ class MainActivity : Activity() {
         override fun onMainFrameError(url: String, code: Int, description: String?) {
             // null: cancelled, not failed (our own ad cancel, a download, a scheme) — show nothing
             val kind = PageError.classify(code, description) ?: return
+            // The net-error half of a 5xx whose retry is already scheduled (see
+            // onMainFrameHttpError): the same response, reported twice.
+            if (kind == PageErrorKind.SERVER && System.currentTimeMillis() < httpRetryUntilMs) return
             // A connection reset / empty response is the network, not the page: retry it silently
             // (see AutoRetry) instead of sending the user to Try again.
             if (AutoRetry.shouldRetry(kind, retryAttempts)) {
@@ -351,9 +362,28 @@ class MainActivity : Activity() {
         }
 
         override fun onMainFrameHttpError(url: String, status: Int, headers: Map<String, String>) {
+            val action = PageError.httpErrorAction(status, headers)
+            // A 5xx that came with no page at all is the origin (or its WAF) refusing this one
+            // request: the site is up, and the same URL answers fine a moment later. Retry it
+            // silently — two tries — instead of covering the page with "Server error". A 5xx that
+            // did carry a body goes through the empty-page check as before.
+            if (action == PageError.HttpErrorAction.SHOW &&
+                AutoRetry.shouldRetryHttp(status, retryAttempts)
+            ) {
+                val attempt = retryAttempts
+                retryAttempts++
+                retryUrl = url
+                httpRetryUntilMs = System.currentTimeMillis() + HTTP_RETRY_WINDOW_MS
+                httpErrorUrl = null
+                httpErrorStatus = 0
+                httpErrorAction = PageError.HttpErrorAction.IGNORE
+                applyLoad(PageLoadEvent.StartedAgain)
+                uiHandler.postDelayed({ autoRetryLoad(url) }, AutoRetry.httpDelayMs(attempt))
+                return
+            }
             httpErrorUrl = url
             httpErrorStatus = status
-            httpErrorAction = PageError.httpErrorAction(status, headers)
+            httpErrorAction = action
         }
 
         // The page the reload was for is still there, as it was: end the load as a finish (no
@@ -1059,8 +1089,19 @@ class MainActivity : Activity() {
                 when (PageError.emptyVerdict(pass, result)) {
                     PageError.EmptyVerdict.NOT_EMPTY -> Unit
                     PageError.EmptyVerdict.CHECK_AGAIN -> scheduleEmptyPageCheck(url, status, pass + 1)
-                    PageError.EmptyVerdict.EMPTY ->
+                    // A 5xx that rendered nothing at all: retry it silently while the budget
+                    // allows (the edge is refusing this one request, not the site), and only then
+                    // show Server error.
+                    PageError.EmptyVerdict.EMPTY -> if (AutoRetry.shouldRetryHttp(status, retryAttempts)) {
+                        val attempt = retryAttempts
+                        retryAttempts++
+                        retryUrl = url
+                        httpRetryUntilMs = System.currentTimeMillis() + HTTP_RETRY_WINDOW_MS
+                        applyLoad(PageLoadEvent.StartedAgain)
+                        uiHandler.postDelayed({ autoRetryLoad(url) }, AutoRetry.httpDelayMs(attempt))
+                    } else {
                         showPageError(PageErrorKind.SERVER, url, getString(R.string.page_error_code_http, status))
+                    }
                 }
             }
         }
@@ -2169,6 +2210,8 @@ class MainActivity : Activity() {
         private const val PROBE_LATE_DELAY_MS = 2_500L
         private const val STREAM_PROBE_DELAY_MS = 3_000L
         private const val PROBE_THREADS = 3
+        /** How long the net-error half of a retried 5xx stays quiet. */
+        private const val HTTP_RETRY_WINDOW_MS = 6_000L
         private const val CHIP_DONE_MS = 5_000L
         private const val PAGE_PLAYBACK_SUPPRESS_MS = 6_000L
         private const val PAGE_CONTROLS_TIMEOUT_MS = 7_000L

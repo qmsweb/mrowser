@@ -1,0 +1,84 @@
+package com.nova.browser.stream
+
+/**
+ * A liiivideo page (`liiivideo.com/embed-<code>.html`) is a page, not a stream: it builds a
+ * Playerjs player from a config that sits inside a Dean Edwards packed block
+ * (`eval(function(p,a,c,k,e,d){…}('…',36,123,'…'.split('|')))`), and the manifest named there is
+ * signed with a token that belongs to that one page load (`?t=…&s=…&e=40320…`). Such a URL can
+ * never be written into a channel file — it is stale by the next round of the schedule — so the
+ * channel file carries the page and this turns the page's HTML into a manifest the player can use.
+ *
+ * Pure string work only, like [DailymotionLink]: the fetch lives with the caller, so the rules can
+ * be tested without a network or a device.
+ */
+object LiiiLink {
+
+    /** The page shape: a liiivideo embed, which is what the drama sites iframe. */
+    private val EMBED_PATH = Regex("""/embed-[0-9A-Za-z]+""", RegexOption.IGNORE_CASE)
+
+    /** The packer's header: payload, base, word count, then the dictionary. */
+    private val PACKED = Regex(
+        """eval\(function\(p,a,c,k,e,[dr]\)\{.*?\}\('(.*?)',(\d+),(\d+),'(.*?)'\.split\('\|'\)""",
+        setOf(RegexOption.DOT_MATCHES_ALL)
+    )
+
+    /** What the unpacked config calls the manifest (older blocks say `file:`). */
+    private val SOURCES = listOf(
+        Regex("""hls2\s*:\s*"([^"]+)""""),
+        Regex("""file\s*:\s*"([^"]+)"""")
+    )
+
+    /** True when [url] is one of these player pages rather than a playable media URL. */
+    fun isPlayerPage(url: String): Boolean {
+        val text = url.trim()
+        if (!EMBED_PATH.containsMatchIn(text)) return false
+        val host = try { java.net.URI(text).host?.lowercase() } catch (e: Exception) { null } ?: return false
+        return host.startsWith("liiivideo.") || host.contains(".liiivideo.")
+    }
+
+    /**
+     * The manifest URL a player page names, or null when the page carries none (a removed file,
+     * a "premium only" wall, or a page that is not a player at all).
+     *
+     * The packed block is unpacked first because the URL is cut into dictionary words there
+     * (`a://1j.1i.1h/…`), so scanning the raw HTML finds nothing.
+     */
+    fun streamFromHtml(html: String): String? {
+        val text = unpack(html)
+        for (pattern in SOURCES) {
+            val url = pattern.find(text)?.groupValues?.get(1)?.trim().orEmpty()
+            if (url.startsWith("http://") || url.startsWith("https://")) return url
+        }
+        return null
+    }
+
+    /**
+     * The headers this host's own player sends. The CDN answers without them today, and the page
+     * is the only thing allowed to say otherwise, so they are applied when the stream came from a
+     * player page rather than on every request.
+     */
+    fun requestHeaders(): Map<String, String> = mapOf(
+        "Referer" to "https://liiivideo.com/",
+        "Origin" to "https://liiivideo.com"
+    )
+
+    /**
+     * The HTML with the packed block expanded, or the HTML unchanged when it was not packed.
+     * The algorithm is the packer's own: a word token that is a number in base `a` and lands
+     * inside the dictionary is replaced by the dictionary's word.
+     */
+    fun unpack(html: String): String {
+        val match = PACKED.find(html) ?: return html
+        val payload = match.groupValues[1]
+        val base = match.groupValues[2].toIntOrNull() ?: return html
+        val words = match.groupValues[4].split('|')
+        return Regex("""\b[0-9A-Za-z]+\b""").replace(payload) { token ->
+            val index = token.value.toIntOrNull(base)
+            if (index != null && index < words.size && words[index].isNotEmpty()) {
+                words[index]
+            } else {
+                token.value
+            }
+        }
+    }
+}

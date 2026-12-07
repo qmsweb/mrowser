@@ -40,6 +40,7 @@ import com.nova.browser.catalog.ProgramCards
 import com.nova.browser.catalog.VideoFill
 import com.nova.browser.catalog.ScheduleStore
 import com.nova.browser.stream.DailymotionLink
+import com.nova.browser.stream.LiiiLink
 import com.nova.browser.ui.DimOverlay
 import com.nova.browser.web.DesktopUserAgent
 import java.io.File
@@ -109,6 +110,8 @@ class ChannelActivity : Activity() {
     /** Manifests already resolved for a slot's page URL, and the one being resolved right now. */
     private val resolved = HashMap<String, String>()
     private var resolving: String? = null
+    /** The player page already re-read once after a refused manifest, so a loop cannot form. */
+    private var reResolved: String? = null
 
     /** The URL the player was last handed, so a failure can name the host it could not reach. */
     private var playingUrl: String? = null
@@ -444,10 +447,13 @@ class ChannelActivity : Activity() {
         // Dailymotion's CDN refuses a request shaped like a hotlink: its own player's origin and
         // referer ride along on every manifest and segment, and on nothing else.
         val tagged = ResolvingDataSource.Factory(base) { spec ->
-            if (DailymotionLink.isCdnHost(spec.uri.toString())) {
-                spec.withRequestHeaders(DailymotionLink.requestHeaders() + streamHeaders)
-            } else {
-                spec
+            when {
+                DailymotionLink.isCdnHost(spec.uri.toString()) ->
+                    spec.withRequestHeaders(DailymotionLink.requestHeaders() + streamHeaders)
+                // A manifest taken from a player page carries the headers that page sends; on
+                // every other host there is nothing to add.
+                streamHeaders.isNotEmpty() -> spec.withRequestHeaders(streamHeaders)
+                else -> spec
             }
         }
         val source = DefaultMediaSourceFactory(tagged)
@@ -469,6 +475,13 @@ class ChannelActivity : Activity() {
                 // Even the page's own stream URL was refused (a 403 or a malformed manifest):
                 // stop handing URLs around and let the page play it, as the browser does.
                 val current = slots.firstOrNull { it.url == slot }
+                // A player page mints its token per load: a refused manifest is re-read once
+                // before the page is handed the whole job.
+                if (current != null && LiiiLink.isPlayerPage(current.url) && reResolved != current.url) {
+                    reResolved = current.url
+                    playSlot(current, 0L)
+                    return
+                }
                 val videoId = current?.let { DailymotionLink.videoId(it.url) }
                 if (current != null) {
                     pageMode = true
@@ -531,7 +544,7 @@ class ChannelActivity : Activity() {
     private fun playSlot(slot: ChannelSlot, offsetSeconds: Long) {
         if (player == null) return
         val videoId = DailymotionLink.videoId(slot.url)
-        if (videoId == null) {
+        if (videoId == null && !LiiiLink.isPlayerPage(slot.url)) {
             start(slot.url, offsetSeconds)
             return
         }
@@ -542,6 +555,10 @@ class ChannelActivity : Activity() {
         resolved[slot.url]?.let { start(it, offsetSeconds); return }
         if (resolving == slot.url) return
         showStatus(getString(R.string.channel_loading))
+        if (videoId == null) {
+            resolvePlayerPage(slot, offsetSeconds)
+            return
+        }
         if (browserOnly) {
             resolveInBrowser(slot, videoId, offsetSeconds)
             return
@@ -561,6 +578,36 @@ class ChannelActivity : Activity() {
                 resolved[slot.url] = stream
                 fromMetadata += slot.url
                 // The clock may have moved to another programme while the page was being read.
+                if (onAirUrl != slot.url) return@post
+                play(stream, offsetSeconds)
+            }
+        }
+    }
+
+    /**
+     * Reads a player page (liiivideo and its kind) for the manifest it names, and plays it.
+     *
+     * Every play reads the page again — its token is minted per page load, so a URL kept from an
+     * earlier round of the schedule would be stale. When the page names nothing the player can
+     * use, the page itself goes on screen instead of a failure message.
+     */
+    private fun resolvePlayerPage(slot: ChannelSlot, offsetSeconds: Long) {
+        val executor = io ?: return
+        resolving = slot.url
+        executor.execute {
+            val stream = ChannelFetcher.fetch(slot.url)?.let(LiiiLink::streamFromHtml)
+            handler.post {
+                resolving = null
+                if (isFinishing || isDestroyed) return@post
+                if (stream == null) {
+                    if (onAirUrl == slot.url) {
+                        pageMode = true
+                        playInPage(slot, offsetSeconds)
+                    }
+                    return@post
+                }
+                resolved[slot.url] = stream
+                headersByUrl[stream] = LiiiLink.requestHeaders()
                 if (onAirUrl != slot.url) return@post
                 play(stream, offsetSeconds)
             }

@@ -171,6 +171,13 @@ object ChannelFetcher {
     const val CHANNELS_URL =
         "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/channels.json"
 
+    /**
+     * The q-drama play page wants a browser's own headers. It is fetched from a channel, not from
+     * the WebView, and the site serves the server list only to a request that looks like a page
+     * view. The Referer is the site's own home page, so no other site is named as the source.
+     */
+    const val SERVER_PAGE_REFERER = "https://hd.q-drama.com/"
+
     private const val TAG = "ChannelFetcher"
     private const val TIMEOUT_MS = 10_000
     private const val MAX_BODY_BYTES = 256 * 1024
@@ -178,13 +185,41 @@ object ChannelFetcher {
     fun fetch(): String? = fetch(CHANNELS_URL)
 
     /** A channel's schedule, or anything else the lineup points at. */
-    fun fetch(url: String): String? = try {
+    fun fetch(url: String): String? = fetch(
+        url,
+        TIMEOUT_MS,
+        mapOf(
+            "User-Agent" to "NOVA-Browser",
+            "Accept" to "application/json"
+        )
+    )
+
+    /**
+     * One play/embed page, with a browser's User-Agent and the referer the host expects.
+     * [timeoutMs] is short for an alternative server: the channel tries several in a row, and a
+     * blocked host must cost one timeout rather than stall the broadcast.
+     */
+    fun fetchPage(
+        url: String,
+        referer: String = SERVER_PAGE_REFERER,
+        timeoutMs: Int = TIMEOUT_MS
+    ): String? = fetch(
+        url,
+        timeoutMs,
+        mapOf(
+            "User-Agent" to com.nova.browser.web.DesktopUserAgent.CLEAN_CHROME,
+            "Referer" to referer,
+            "Accept" to "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+        )
+    )
+
+    /** The one HTTP call, blocking: headers, both timeouts, and a capped body. */
+    private fun fetch(url: String, timeoutMs: Int, headers: Map<String, String>): String? = try {
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = TIMEOUT_MS
-            readTimeout = TIMEOUT_MS
+            connectTimeout = timeoutMs
+            readTimeout = timeoutMs
             instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "NOVA-Browser")
-            setRequestProperty("Accept", "application/json")
+            headers.forEach { (name, value) -> setRequestProperty(name, value) }
         }
         try {
             when (conn.responseCode) {

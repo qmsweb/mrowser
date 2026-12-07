@@ -1,187 +1,187 @@
 {
   "version": 1,
   "updated": "2026-12-07",
-  "note": "حلقات نيللي وشريهان الـ30 من كيو دراما (hd.q-drama.com) عبر مشغّل liiivideo، متتالية من منتصف الليل وتدور في دورة يومية. الرابط في الملف صفحة مشغّل لا بثّ: المشغّل يقرأها عند التشغيل ويستخرج منها رابط m3u8 الموقّع (الرمز يُصدر مع كل تحميل صفحة، فلا يصلح أن يُكتب هنا).",
+  "note": "حلقات نيللي وشريهان الـ30 من كيو دراما (hd.q-drama.com)، متتالية من منتصف الليل وتدور في دورة يومية. الرابط في الملف صفحة التشغيل نفسها، ويستخرج التطبيق منها البث في الخلفية: يقرأ قائمة السيرفرات البديلة في الصفحة ويجرّبها بالترتيب حتى يجد رابط m3u8 أو mp4 يعمل، ثم يشغّله في المشغّل الأصلي. الرموز الموقّعة تُصدر مع كل تحميل صفحة، فلا يصلح أن تُكتب هنا.",
   "programs": [
     {
       "title": "الحلقة 1",
       "start": "00:00:00",
       "seconds": 2142,
-      "url": "https://liiivideo.com/embed-mx9hutwvqmjh.html"
+      "url": "https://hd.q-drama.com/play.php?vid=b6c18d4"
     },
     {
       "title": "الحلقة 2",
       "start": "00:35:42",
       "seconds": 1582,
-      "url": "https://liiivideo.com/embed-b6dno3ffx6i9.html"
+      "url": "https://hd.q-drama.com/play.php?vid=bfc19eb"
     },
     {
       "title": "الحلقة 3",
       "start": "01:02:04",
       "seconds": 1564,
-      "url": "https://liiivideo.com/embed-t2k0fsrnr762.html"
+      "url": "https://hd.q-drama.com/play.php?vid=1522311"
     },
     {
       "title": "الحلقة 4",
       "start": "01:28:08",
       "seconds": 1608,
-      "url": "https://liiivideo.com/embed-5vm77w1gl0fk.html"
+      "url": "https://hd.q-drama.com/play.php?vid=e2fc59c"
     },
     {
       "title": "الحلقة 5",
       "start": "01:54:56",
       "seconds": 1552,
-      "url": "https://liiivideo.com/embed-ixemdel73wti.html"
+      "url": "https://hd.q-drama.com/play.php?vid=f4cccb7"
     },
     {
       "title": "الحلقة 6",
       "start": "02:20:48",
       "seconds": 1529,
-      "url": "https://liiivideo.com/embed-f8duw4nlycpe.html"
+      "url": "https://hd.q-drama.com/play.php?vid=123cb5d"
     },
     {
       "title": "الحلقة 7",
       "start": "02:46:17",
       "seconds": 1439,
-      "url": "https://liiivideo.com/embed-86778xxdf6du.html"
+      "url": "https://hd.q-drama.com/play.php?vid=20d1d3f"
     },
     {
       "title": "الحلقة 8",
       "start": "03:10:16",
       "seconds": 1467,
-      "url": "https://liiivideo.com/embed-036qw2swysu8.html"
+      "url": "https://hd.q-drama.com/play.php?vid=4c35e14"
     },
     {
       "title": "الحلقة 9",
       "start": "03:34:43",
       "seconds": 1536,
-      "url": "https://liiivideo.com/embed-qph98x6l5gxc.html"
+      "url": "https://hd.q-drama.com/play.php?vid=f921fef"
     },
     {
       "title": "الحلقة 10",
       "start": "04:00:19",
       "seconds": 1599,
-      "url": "https://liiivideo.com/embed-dcj31mez9vx2.html"
+      "url": "https://hd.q-drama.com/play.php?vid=3e677ec"
     },
     {
       "title": "الحلقة 11",
       "start": "04:26:58",
       "seconds": 1492,
-      "url": "https://liiivideo.com/embed-s5kgn9i6vtvv.html"
+      "url": "https://hd.q-drama.com/play.php?vid=efbdca9"
     },
     {
       "title": "الحلقة 12",
       "start": "04:51:50",
       "seconds": 1447,
-      "url": "https://liiivideo.com/embed-dbyil0odna05.html"
+      "url": "https://hd.q-drama.com/play.php?vid=3aa6a10"
     },
     {
       "title": "الحلقة 13",
       "start": "05:15:57",
       "seconds": 1546,
-      "url": "https://liiivideo.com/embed-cqe7qyb7tsm4.html"
+      "url": "https://hd.q-drama.com/play.php?vid=3ecb25f"
     },
     {
       "title": "الحلقة 14",
       "start": "05:41:43",
       "seconds": 1448,
-      "url": "https://liiivideo.com/embed-mchpy6ip9pkz.html"
+      "url": "https://hd.q-drama.com/play.php?vid=9fe7c1e"
     },
     {
       "title": "الحلقة 15",
       "start": "06:05:51",
       "seconds": 1466,
-      "url": "https://liiivideo.com/embed-hphm8fp3jzp9.html"
+      "url": "https://hd.q-drama.com/play.php?vid=1f90590"
     },
     {
       "title": "الحلقة 16",
       "start": "06:30:17",
       "seconds": 1388,
-      "url": "https://liiivideo.com/embed-c9v5eox4h8ge.html"
+      "url": "https://hd.q-drama.com/play.php?vid=a4c5a2e"
     },
     {
       "title": "الحلقة 17",
       "start": "06:53:25",
       "seconds": 1446,
-      "url": "https://liiivideo.com/embed-ngbs09p16wse.html"
+      "url": "https://hd.q-drama.com/play.php?vid=6b5fb9b"
     },
     {
       "title": "الحلقة 18",
       "start": "07:17:31",
       "seconds": 1540,
-      "url": "https://liiivideo.com/embed-106xmc7qiwor.html"
+      "url": "https://hd.q-drama.com/play.php?vid=49d72fa"
     },
     {
       "title": "الحلقة 19",
       "start": "07:43:11",
       "seconds": 1485,
-      "url": "https://liiivideo.com/embed-9hdm4zkup3gj.html"
+      "url": "https://hd.q-drama.com/play.php?vid=61800a0"
     },
     {
       "title": "الحلقة 20",
       "start": "08:07:56",
       "seconds": 1509,
-      "url": "https://liiivideo.com/embed-rz50dj1x9f4y.html"
+      "url": "https://hd.q-drama.com/play.php?vid=074713b"
     },
     {
       "title": "الحلقة 21",
       "start": "08:33:05",
       "seconds": 1538,
-      "url": "https://liiivideo.com/embed-f98lxeyt84ku.html"
+      "url": "https://hd.q-drama.com/play.php?vid=ffea7b4"
     },
     {
       "title": "الحلقة 22",
       "start": "08:58:43",
       "seconds": 1606,
-      "url": "https://liiivideo.com/embed-sqetll0hbulx.html"
+      "url": "https://hd.q-drama.com/play.php?vid=2a6204e"
     },
     {
       "title": "الحلقة 23",
       "start": "09:25:29",
       "seconds": 1286,
-      "url": "https://liiivideo.com/embed-n1ew4wzv2i8d.html"
+      "url": "https://hd.q-drama.com/play.php?vid=0165682"
     },
     {
       "title": "الحلقة 24",
       "start": "09:46:55",
       "seconds": 1377,
-      "url": "https://liiivideo.com/embed-cgyswscz7uo2.html"
+      "url": "https://hd.q-drama.com/play.php?vid=5c4bbd2"
     },
     {
       "title": "الحلقة 25",
       "start": "10:09:52",
       "seconds": 1347,
-      "url": "https://liiivideo.com/embed-qh26ji4xo3w4.html"
+      "url": "https://hd.q-drama.com/play.php?vid=7a0ca2d"
     },
     {
       "title": "الحلقة 26",
       "start": "10:32:19",
       "seconds": 1309,
-      "url": "https://liiivideo.com/embed-u8xxctxjo3l8.html"
+      "url": "https://hd.q-drama.com/play.php?vid=9bd8190"
     },
     {
       "title": "الحلقة 27",
       "start": "10:54:08",
       "seconds": 1461,
-      "url": "https://liiivideo.com/embed-9v9meeu5zxb8.html"
+      "url": "https://hd.q-drama.com/play.php?vid=eee2539"
     },
     {
       "title": "الحلقة 28",
       "start": "11:18:29",
       "seconds": 1382,
-      "url": "https://liiivideo.com/embed-d28ptlzeijzs.html"
+      "url": "https://hd.q-drama.com/play.php?vid=f7eea8b"
     },
     {
       "title": "الحلقة 29",
       "start": "11:41:31",
       "seconds": 1517,
-      "url": "https://liiivideo.com/embed-51w2tjn4lg33.html"
+      "url": "https://hd.q-drama.com/play.php?vid=650cedb"
     },
     {
       "title": "الحلقة 30",
       "start": "12:06:48",
       "seconds": 1328,
-      "url": "https://liiivideo.com/embed-hjmac3yhf058.html"
+      "url": "https://hd.q-drama.com/play.php?vid=3aa4294"
     }
   ]
 }

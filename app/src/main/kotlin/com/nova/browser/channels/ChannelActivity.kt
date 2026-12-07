@@ -11,9 +11,10 @@ import android.widget.Button
 import android.graphics.BitmapFactory
 import android.view.Gravity
 import android.widget.FrameLayout
+import android.widget.TextView
+import android.widget.Toast
 import com.nova.browser.catalog.LogoAnchor
 import com.nova.browser.catalog.LogoPlacement
-import android.widget.TextView
 import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
@@ -41,6 +42,7 @@ import com.nova.browser.catalog.VideoFill
 import com.nova.browser.catalog.ScheduleStore
 import com.nova.browser.stream.DailymotionLink
 import com.nova.browser.stream.LiiiLink
+import com.nova.browser.stream.ServerPageLink
 import com.nova.browser.ui.DimOverlay
 import com.nova.browser.web.DesktopUserAgent
 import java.io.File
@@ -105,7 +107,17 @@ class ChannelActivity : Activity() {
 
     /** The slot on air, so a schedule change is noticed once; and its URL, so a retry is a retry. */
     private var onAirIndex = -1
+
+    /** Read from the io executor while it walks a server list, so a changed slot stops the walk. */
+    @Volatile
     private var onAirUrl: String? = null
+
+    /** Set on stop/destroy so a fetch already in flight cannot start a page after the channel left. */
+    @Volatile
+    private var stopped = false
+
+    /** The source host last named on screen, so a schedule cycle does not repeat the same line. */
+    private var announcedSource: String? = null
 
     /** Manifests already resolved for a slot's page URL, and the one being resolved right now. */
     private val resolved = HashMap<String, String>()
@@ -475,9 +487,12 @@ class ChannelActivity : Activity() {
                 // Even the page's own stream URL was refused (a 403 or a malformed manifest):
                 // stop handing URLs around and let the page play it, as the browser does.
                 val current = slots.firstOrNull { it.url == slot }
-                // A player page mints its token per load: a refused manifest is re-read once
-                // before the page is handed the whole job.
-                if (current != null && LiiiLink.isPlayerPage(current.url) && reResolved != current.url) {
+                // A player page mints its token per load, and the q-drama server list rotates its
+                // signs the same way: a refused manifest is re-read once before the page is
+                // handed the whole job.
+                val reReadable = current != null &&
+                    (LiiiLink.isPlayerPage(current.url) || ServerPageLink.isServerPage(current.url))
+                if (current != null && reReadable && reResolved != current.url) {
                     reResolved = current.url
                     playSlot(current, 0L)
                     return
@@ -544,7 +559,8 @@ class ChannelActivity : Activity() {
     private fun playSlot(slot: ChannelSlot, offsetSeconds: Long) {
         if (player == null) return
         val videoId = DailymotionLink.videoId(slot.url)
-        if (videoId == null && !LiiiLink.isPlayerPage(slot.url)) {
+        val serverPage = ServerPageLink.isServerPage(slot.url)
+        if (videoId == null && !LiiiLink.isPlayerPage(slot.url) && !serverPage) {
             start(slot.url, offsetSeconds)
             return
         }
@@ -556,7 +572,7 @@ class ChannelActivity : Activity() {
         if (resolving == slot.url) return
         showStatus(getString(R.string.channel_loading))
         if (videoId == null) {
-            resolvePlayerPage(slot, offsetSeconds)
+            if (serverPage) resolveServerPage(slot, offsetSeconds) else resolvePlayerPage(slot, offsetSeconds)
             return
         }
         if (browserOnly) {
@@ -609,9 +625,84 @@ class ChannelActivity : Activity() {
                 resolved[slot.url] = stream
                 headersByUrl[stream] = LiiiLink.requestHeaders()
                 if (onAirUrl != slot.url) return@post
+                announceSource(android.net.Uri.parse(slot.url).host)
                 play(stream, offsetSeconds)
             }
         }
+    }
+
+    /**
+     * Reads a q-drama play page in the background, walks the alternative servers its JavaScript
+     * list carries (the first is usually the blocked liiivideo host), and hands the first real
+     * stream to the native player.
+     *
+     * The slot's own URL stays the cache and resume key, so the schedule behaves as it always did.
+     * Each candidate gets a short timeout: a host the viewer's network blocks must cost one
+     * timeout, not the whole programme. When every candidate needs JavaScript to mint its URL
+     * (vidara, abyssplayer, …), the caller falls back to the page, where the channel clicks
+     * through the same buttons.
+     */
+    private fun resolveServerPage(slot: ChannelSlot, offsetSeconds: Long) {
+        val executor = io ?: return
+        resolving = slot.url
+        executor.execute {
+            var stream: String? = null
+            var source: String? = null
+            val page = if (stopped || onAirUrl != slot.url) {
+                null
+            } else {
+                ChannelFetcher.fetchPage(slot.url)
+            }
+            val candidates = page?.let { ServerPageLink.embedUrlsFromHtml(it, slot.url) }.orEmpty()
+            for (candidate in candidates) {
+                if (stopped || onAirUrl != slot.url) break
+                val html = ChannelFetcher.fetchPage(
+                    candidate,
+                    referer = ChannelFetcher.SERVER_PAGE_REFERER,
+                    timeoutMs = SERVER_CANDIDATE_TIMEOUT_MS
+                )
+                val found = html?.let(ServerPageLink::streamFromHtml)
+                if (found != null) {
+                    stream = found
+                    source = candidate
+                    break
+                }
+            }
+            handler.post {
+                resolving = null
+                if (stopped || isFinishing || isDestroyed) return@post
+                val found = stream
+                val from = source
+                if (found == null) {
+                    if (onAirUrl == slot.url) {
+                        pageMode = true
+                        playInPage(slot, offsetSeconds)
+                    }
+                    return@post
+                }
+                resolved[slot.url] = found
+                headersByUrl[found] = headersForEmbed(from.orEmpty())
+                if (onAirUrl != slot.url) return@post
+                announceSource(from?.let { android.net.Uri.parse(it).host })
+                play(found, offsetSeconds)
+            }
+        }
+    }
+
+    /** The headers a stream needs when it came from [embedUrl]'s own page. */
+    private fun headersForEmbed(embedUrl: String): Map<String, String> {
+        if (LiiiLink.isPlayerPage(embedUrl)) return LiiiLink.requestHeaders()
+        val uri = runCatching { java.net.URI(embedUrl) }.getOrNull() ?: return emptyMap()
+        val scheme = uri.scheme ?: return emptyMap()
+        val host = uri.host ?: return emptyMap()
+        return mapOf("Referer" to embedUrl, "Origin" to "$scheme://$host")
+    }
+
+    /** Names the source host once, as the channel promised, without repeating it every cycle. */
+    private fun announceSource(host: String?) {
+        if (host.isNullOrBlank() || host == announcedSource) return
+        announcedSource = host
+        Toast.makeText(this, getString(R.string.channel_source, host), Toast.LENGTH_SHORT).show()
     }
 
     /**
@@ -693,6 +784,18 @@ class ChannelActivity : Activity() {
                     val scheme = request?.url?.scheme?.lowercase()
                     return scheme != "http" && scheme != "https"
                 }
+
+                // The last fallback can fail too (the play page itself unreachable): say so and
+                // offer the same retry every other dead end does, instead of a silent black page.
+                override fun onReceivedError(
+                    view: android.webkit.WebView?,
+                    request: android.webkit.WebResourceRequest?,
+                    error: android.webkit.WebResourceError?
+                ) {
+                    if (request?.isForMainFrame == true) {
+                        showStatus(getString(R.string.channel_error_page), retry = true)
+                    }
+                }
             }
         }.also {
             pagePlayer = it
@@ -761,8 +864,9 @@ class ChannelActivity : Activity() {
     private fun seekPage(offsetSeconds: Long, tries: Int) {
         val view = pagePlayer ?: return
         if (pageMode && tries > 0) {
+            val serverPage = ServerPageLink.isServerPage(onAirUrl.orEmpty())
             val script = """
-                (function (t) {
+                (function (t, serverPage) {
                   // A consent wall or a poster overlay stops the player from existing at all.
                   try {
                     var btns = document.querySelectorAll('button');
@@ -776,6 +880,24 @@ class ChannelActivity : Activity() {
                     }
                   } catch (e) {}
                   try {
+                    var ready = document.querySelector('video');
+                    if (ready && ready.readyState >= 2) window.__novaServerDone = true;
+                    // q-drama starts on the blocked liiivideo host. Step through the other
+                    // buttons a few seconds apart, but never disturb a picture that is already up.
+                    if (serverPage && !window.__novaServerDone) {
+                      var now = Date.now();
+                      var at = window.__novaServerAt || 0;
+                      if (now - at >= 3500) {
+                        var next = window.__novaServerTry || 1;
+                        while (next <= 8 && !document.getElementById('server-btn-' + next)) next++;
+                        if (next <= 8) {
+                          window.__novaServerAt = now;
+                          window.__novaServerTry = next + 1;
+                          var b = document.getElementById('server-btn-' + next);
+                          if (b) { try { b.click(); } catch (e) {} }
+                        }
+                      }
+                    }
                     var v = document.querySelector('video');
                     if (!v) {
                       var pl = document.querySelector('[class*="play"], [aria-label*="lay"], [data-testid*="play"]');
@@ -787,7 +909,7 @@ class ChannelActivity : Activity() {
                     if (v.paused) { var p = v.play(); if (p && p.catch) p.catch(function () {}); }
                     return 1;
                   } catch (e) { return -1; }
-                })(""" + offsetSeconds + ")"
+                })(""" + offsetSeconds + ", " + serverPage + ")"
             view.evaluateJavascript(script) { _ ->
                 view.evaluateJavascript(PROBE_STATE) { state -> updateHud(state) }
             }
@@ -1050,6 +1172,7 @@ class ChannelActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
+        stopped = false
         player?.play()
         handler.removeCallbacks(ticker)
         handler.post(ticker)
@@ -1065,6 +1188,7 @@ class ChannelActivity : Activity() {
 
     override fun onStop() {
         super.onStop()
+        stopped = true
         handler.removeCallbacks(ticker)
         handler.removeCallbacks(scheduleRefresher)
         handler.removeCallbacks(newsRefresher)
@@ -1075,6 +1199,7 @@ class ChannelActivity : Activity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        stopped = true
         handler.removeCallbacks(ticker)
         handler.removeCallbacks(scheduleRefresher)
         handler.removeCallbacks(newsRefresher)
@@ -1120,6 +1245,9 @@ class ChannelActivity : Activity() {
         """.trimIndent()
         private const val PAGE_SEEK_TRIES = 15
         private const val TICK_MS = 1_000L
+
+        /** A blocked alternative server must cost one short timeout, not the whole programme. */
+        private const val SERVER_CANDIDATE_TIMEOUT_MS = 4_000
 
         /** How often the channel file is re-read while the channel plays: an edit lands within it. */
         private const val SCHEDULE_CHECK_MS = 5 * 60 * 1000L

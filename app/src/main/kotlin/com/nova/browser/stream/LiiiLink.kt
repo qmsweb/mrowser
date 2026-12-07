@@ -22,10 +22,30 @@ object LiiiLink {
         setOf(RegexOption.DOT_MATCHES_ALL)
     )
 
-    /** What the unpacked config calls the manifest (older blocks say `file:`). */
+    /**
+     * What the unpacked config calls the manifest. Older blocks say `file:`; newer ones may quote
+     * the key (JWPlayer's `sources:[{file:"…"}]`) or use single quotes around the URL.
+     */
     private val SOURCES = listOf(
-        Regex("""hls2\s*:\s*"([^"]+)""""),
-        Regex("""file\s*:\s*"([^"]+)"""")
+        Regex("""\bhls[0-9]*\b\s*:\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE),
+        Regex("""\bfile\b["']?\s*:\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+    )
+
+    /**
+     * Hosts that carry the URL as plain text rather than in a `file:` key: vidmoly, anafast and
+     * mp4plus all put either the manifest or the progressive file straight into the page so an
+     * ordinary player can fetch it. HLS is preferred over MP4 when both are present (a page often
+     * lists an MP4 preview beside its real manifest).
+     */
+    private val PLAIN = listOf(
+        Regex(
+            """https?://[^\s"'<>\\]+?\.m3u8(?:\?[^\s"'<>\\]*)?""",
+            RegexOption.IGNORE_CASE
+        ),
+        Regex(
+            """https?://[^\s"'<>\\]+?\.mp4(?:\?[^\s"'<>\\]*)?""",
+            RegexOption.IGNORE_CASE
+        )
     )
 
     /** True when [url] is one of these player pages rather than a playable media URL. */
@@ -44,9 +64,17 @@ object LiiiLink {
      * (`a://1j.1i.1h/…`), so scanning the raw HTML finds nothing.
      */
     fun streamFromHtml(html: String): String? {
-        val text = unpack(html)
+        // A packed block can sit beside a plain JWPlayer config (vidmoly keeps its slide list in
+        // one), so the whole page is expanded instead of only the packed payload.
+        val text = unpack(html).replace("\\/", "/").replace("&amp;", "&")
         for (pattern in SOURCES) {
-            val url = pattern.find(text)?.groupValues?.get(1)?.trim().orEmpty()
+            for (match in pattern.findAll(text)) {
+                val url = match.groupValues[1].trim()
+                if (url.startsWith("http://") || url.startsWith("https://")) return url
+            }
+        }
+        for (pattern in PLAIN) {
+            val url = pattern.find(text)?.value?.trim().orEmpty()
             if (url.startsWith("http://") || url.startsWith("https://")) return url
         }
         return null
@@ -72,7 +100,7 @@ object LiiiLink {
         val payload = match.groupValues[1]
         val base = match.groupValues[2].toIntOrNull() ?: return html
         val words = match.groupValues[4].split('|')
-        return Regex("""\b[0-9A-Za-z]+\b""").replace(payload) { token ->
+        val expanded = Regex("""\b[0-9A-Za-z]+\b""").replace(payload) { token ->
             val index = token.value.toIntOrNull(base)
             if (index != null && index < words.size && words[index].isNotEmpty()) {
                 words[index]
@@ -80,5 +108,8 @@ object LiiiLink {
                 token.value
             }
         }
+        // Keep the rest of the page: a plain player config next to the packed block must survive
+        // so [streamFromHtml] can still see it.
+        return html.substring(0, match.range.first) + expanded + html.substring(match.range.last + 1)
     }
 }

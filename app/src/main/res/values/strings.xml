@@ -140,6 +140,8 @@
     <string name="channel_error_code">تعذّر تشغيل البث (رمز %1$d · %2$s)</string>
     <string name="channel_error_meta">تعذّر تشغيل البث — لم تُقرأ بيانات الحلقة</string>
     <string name="channel_error_page">تعذّر تشغيل البث — الصفحة لم تُنتج رابطًا</string>
+    <!-- اسم المضيف الذي جاء منه البث المستخرج، مرة واحدة عند التشغيل. -->
+    <string name="channel_source">المصدر: %1$s</string>
     <string name="channel_retry">إعادة المحاولة</string>
     <string name="channel_logo_hint">موضع الشعار من اليمين: %1$d — يمين/يسار للتعديل، OK للحفظ، رجوع للإلغاء</string>
 

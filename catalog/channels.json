@@ -64,11 +64,11 @@
       "id": "nelly",
       "name": "نيللي وشريهان",
       "logo": {
-        "url": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/logos/nelly.png",
+        "url": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/covers/nelly.png",
         "anchor": "topRight",
-        "right": 40,
-        "top": 40,
-        "size": 140
+        "right": 32,
+        "top": 32,
+        "size": 160
       },
       "cover": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/covers/nelly.png",
       "schedule": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/channels/nelly.json",

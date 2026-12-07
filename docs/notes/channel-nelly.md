@@ -79,7 +79,17 @@
 | mp4plus.org | إعداد JWPlayer عادي `file:` إلى mp4 |
 
 وهذه تحتاج تشغيل JavaScript داخل الصفحة لصنع الرابط، فتبقى صفحة فقط (page-only) حتى يُضاف
-استخراج لها: `vidara.to`، و`abyssplayer.com`، و`vidspeeds.org`، و`vidoba.org`، و`uqload.vc`.
+استخراج لها: `abyssplayer.com`، و`vidspeeds.org`، و`vidoba.org`، و`uqload.vc`.
+
+**مسار vidara (`vidara.to/e/<filecode>`)** أُضيف في 2.8.15: صفحته لا تكتب الرابط في HTML، بل
+يرسل مشغّلها `POST https://vidara.to/api/stream` بجسم
+`{"filecode":"<آخر مقطع في المسار>","device":"web","codecs":["h265","av1"]}` وترويسات
+`Content-Type: application/json` و`Referer`/`Origin` لموقع vidara وUser-Agent سطح مكتب، فيردّ
+JSON فيه `streaming_url` — master HLS موقّع برمز مربوط بعنوان IP للجهاز، فلا يُخزَّن أبدًا.
+`VidaraLink` (stream/) نقي: يميّز صفحة المشغّل، ويأخذ الـfilecode، ويقرأ `streaming_url` إن كان
+http(s) وmanifest (`.m3u8` في المسار أو الاستعلام)؛ و`ChannelFetcher.postJson` ينفّذ الطلب بمهلة
+السيرفر القصيرة، وفشله يعني السيرفر التالي فقط. ولأن `liiivideo.com` محجوب على شبكة المشاهد
+ويكلّف مهلة كاملة، تُؤخَّر مرشّحاته إلى آخر القائمة مع بقاء ترتيب الباقي كما في الصفحة.
 
 - **الرمز يُصدر مع كل تحميل صفحة**: `?t=<hash>&s=<issue>&e=43200&…`. المسار وحده بلا استعلام
   يردّ `403`، وحذف `s/e/v/i/sp` يردّ `403` أيضًا — أي أن الرمز يوقّع الاستعلام كله. لهذا لا

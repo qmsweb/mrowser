@@ -43,6 +43,7 @@ import com.nova.browser.catalog.ScheduleStore
 import com.nova.browser.stream.DailymotionLink
 import com.nova.browser.stream.LiiiLink
 import com.nova.browser.stream.ServerPageLink
+import com.nova.browser.stream.VidaraLink
 import com.nova.browser.ui.DimOverlay
 import com.nova.browser.web.DesktopUserAgent
 import java.io.File
@@ -653,15 +654,22 @@ class ChannelActivity : Activity() {
             } else {
                 ChannelFetcher.fetchPage(slot.url)
             }
-            val candidates = page?.let { ServerPageLink.embedUrlsFromHtml(it, slot.url) }.orEmpty()
+            val candidates = page?.let { ServerPageLink.embedUrlsFromHtml(it, slot.url) }
+                .orEmpty()
+                // liiivideo is blocked on the viewer's network and costs a full candidate timeout
+                // before it fails, so it goes last: the page's own order is kept for the rest.
+                .let { list -> list.filterNot { isLiiivideo(it) } + list.filter { isLiiivideo(it) } }
             for (candidate in candidates) {
                 if (stopped || onAirUrl != slot.url) break
-                val html = ChannelFetcher.fetchPage(
-                    candidate,
-                    referer = ChannelFetcher.SERVER_PAGE_REFERER,
-                    timeoutMs = SERVER_CANDIDATE_TIMEOUT_MS
-                )
-                val found = html?.let(ServerPageLink::streamFromHtml)
+                val found = if (VidaraLink.isPlayerPage(candidate)) {
+                    streamFromVidara(candidate)
+                } else {
+                    ChannelFetcher.fetchPage(
+                        candidate,
+                        referer = ChannelFetcher.SERVER_PAGE_REFERER,
+                        timeoutMs = SERVER_CANDIDATE_TIMEOUT_MS
+                    )?.let(ServerPageLink::streamFromHtml)
+                }
                 if (found != null) {
                     stream = found
                     source = candidate
@@ -689,9 +697,36 @@ class ChannelActivity : Activity() {
         }
     }
 
+    /** True when [url]'s host is the liiivideo one (the network block, not just its embeds). */
+    private fun isLiiivideo(url: String): Boolean {
+        val host = runCatching { java.net.URI(url).host?.lowercase() }.getOrNull() ?: return false
+        return host == "liiivideo.com" || host.endsWith(".liiivideo.com")
+    }
+
+    /**
+     * One vidara player page, asked the way its own player asks: the file code goes to the stream
+     * API, which answers with a manifest signed for this device. Null on any failure — the next
+     * candidate is just as valid.
+     */
+    private fun streamFromVidara(candidate: String): String? {
+        val filecode = VidaraLink.filecodeFrom(candidate) ?: return null
+        val body = ChannelFetcher.postJson(
+            VidaraLink.apiUrl(),
+            VidaraLink.requestJson(filecode),
+            VidaraLink.requestHeaders() + mapOf(
+                "Content-Type" to "application/json",
+                "Accept" to "application/json",
+                "User-Agent" to DesktopUserAgent.CLEAN_CHROME
+            ),
+            SERVER_CANDIDATE_TIMEOUT_MS
+        ) ?: return null
+        return VidaraLink.streamFromJson(body)
+    }
+
     /** The headers a stream needs when it came from [embedUrl]'s own page. */
     private fun headersForEmbed(embedUrl: String): Map<String, String> {
         if (LiiiLink.isPlayerPage(embedUrl)) return LiiiLink.requestHeaders()
+        if (VidaraLink.isPlayerPage(embedUrl)) return VidaraLink.requestHeaders()
         val uri = runCatching { java.net.URI(embedUrl) }.getOrNull() ?: return emptyMap()
         val scheme = uri.scheme ?: return emptyMap()
         val host = uri.host ?: return emptyMap()

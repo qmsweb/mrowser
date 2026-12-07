@@ -213,6 +213,42 @@ object ChannelFetcher {
         )
     )
 
+    /**
+     * The player APIs that mint a signed URL (vidara) want a JSON POST. Same contract as [fetch]:
+     * blocking, a capped body, and null on any failure — the channel treats that as "try the next
+     * server", never as an error to show.
+     */
+    fun postJson(
+        url: String,
+        body: String,
+        headers: Map<String, String>,
+        timeoutMs: Int = TIMEOUT_MS
+    ): String? = try {
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            doOutput = true
+            connectTimeout = timeoutMs
+            readTimeout = timeoutMs
+            instanceFollowRedirects = true
+            headers.forEach { (name, value) -> setRequestProperty(name, value) }
+        }
+        try {
+            conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            when (conn.responseCode) {
+                HttpURLConnection.HTTP_OK -> readCapped(conn)
+                else -> {
+                    Log.w(TAG, "post returned ${conn.responseCode} for $url")
+                    null
+                }
+            }
+        } finally {
+            conn.disconnect()
+        }
+    } catch (e: Exception) {
+        Log.w(TAG, "post failed: $url", e)
+        null
+    }
+
     /** The one HTTP call, blocking: headers, both timeouts, and a capped body. */
     private fun fetch(url: String, timeoutMs: Int, headers: Map<String, String>): String? = try {
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {

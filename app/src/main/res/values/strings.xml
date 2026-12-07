@@ -1,5 +1,11 @@
 <resources>
     <string name="app_name">NOVA Browser</string>
+    <!-- تقرير آخر انهيار: يُقرأ من last-crash.txt داخل التطبيق ويُنسخ أو يُحذف. -->
+    <string name="crash_report_title">تقرير الخطأ</string>
+    <string name="crash_report_copy">نسخ</string>
+    <string name="crash_report_delete">حذف</string>
+    <string name="crash_report_close">إغلاق</string>
+    <string name="crash_report_copied">نُسخ تقرير الخطأ</string>
     <string name="url_hint">ابحث أو اكتب عنوانًا</string>
     <string name="go">انتقال</string>
     <string name="back">رجوع</string>
@@ -140,6 +146,8 @@
     <string name="channel_error_code">تعذّر تشغيل البث (رمز %1$d · %2$s)</string>
     <string name="channel_error_meta">تعذّر تشغيل البث — لم تُقرأ بيانات الحلقة</string>
     <string name="channel_error_page">تعذّر تشغيل البث — الصفحة لم تُنتج رابطًا</string>
+    <!-- خطأ غير متوقع في عمل القناة الخلفي: يظهر على الشاشة بدل إغلاق القناة. -->
+    <string name="channel_error_work">تعذّر استخراج البث (%1$s: %2$s)</string>
     <!-- اسم المضيف الذي جاء منه البث المستخرج، مرة واحدة عند التشغيل. -->
     <string name="channel_source">المصدر: %1$s</string>
     <string name="channel_retry">إعادة المحاولة</string>

@@ -6,6 +6,8 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.app.Dialog
 import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
@@ -37,6 +39,7 @@ import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import java.io.File
@@ -57,6 +60,7 @@ import com.nova.browser.channels.ChannelsView
 import com.nova.browser.catalog.CatalogFetcher
 import com.nova.browser.catalog.CatalogRepository
 import com.nova.browser.catalog.CatalogStore
+import com.nova.browser.crash.CrashReport
 import com.nova.browser.data.DefaultFavorites
 import com.nova.browser.data.DocumentPicker
 import com.nova.browser.data.Favorite
@@ -869,6 +873,8 @@ class MainActivity : Activity() {
         }
 
         layout.post { cursor.center(webView.width, webView.height) }
+        // The crash report waits for the layout, so its dialog is not started over a blank window.
+        layout.post { maybeShowCrashReport() }
 
         backButton.setOnClickListener {
             if (webView.canGoBack()) {
@@ -1002,6 +1008,48 @@ class MainActivity : Activity() {
         super.onNewIntent(intent)
         setIntent(intent)
         IncomingUrl.fromViewIntent(intent?.action, intent?.dataString)?.let { openUrl(it) }
+    }
+
+    /**
+     * Shows the fatal exception [NovaApp] wrote to `last-crash.txt` since the last process died, so
+     * it can be copied and sent. One prompt per process; closing keeps the file for later, deleting
+     * removes it.
+     */
+    private fun maybeShowCrashReport() {
+        if (crashReportPrompted || isFinishing || isDestroyed) return
+        val file = File(filesDir, CrashReport.FILE_NAME)
+        if (!file.isFile) return
+        val report = runCatching { file.readText() }.getOrNull()
+        if (report.isNullOrBlank()) return
+        crashReportPrompted = true
+        val density = resources.displayMetrics.density
+        val pad = (16 * density).toInt()
+        val text = TextView(this).apply {
+            setText(report)
+            setTextIsSelectable(true)
+            setPadding(pad, pad / 2, pad, pad / 2)
+            textSize = 13f
+        }
+        val scroll = ScrollView(this).apply {
+            addView(text)
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                (320 * density).toInt()
+            )
+        }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.crash_report_title)
+            .setView(scroll)
+            .setPositiveButton(R.string.crash_report_copy) { _, _ ->
+                val clipboard = getSystemService(ClipboardManager::class.java)
+                clipboard?.setPrimaryClip(
+                    ClipData.newPlainText(getString(R.string.crash_report_title), report)
+                )
+                Toast.makeText(this, R.string.crash_report_copied, Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton(R.string.crash_report_delete) { _, _ -> file.delete() }
+            .setNeutralButton(R.string.crash_report_close, null)
+            .show()
     }
 
     /** Show exactly one overlay at a time: a second VISIBLE overlay steals window-global
@@ -2501,5 +2549,8 @@ class MainActivity : Activity() {
 
         /** With [crashedUrl]: the system killed the renderer to free memory, it did not crash. */
         private var rendererKilled = false
+
+        /** One crash-report prompt per process, even if this Activity is recreated afterwards. */
+        private var crashReportPrompted = false
     }
 }

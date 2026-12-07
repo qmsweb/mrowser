@@ -21,6 +21,7 @@
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
     <application
+        android:name=".NovaApp"
         android:allowBackup="false"
         android:supportsRtl="true"
         android:icon="@drawable/ic_launcher"

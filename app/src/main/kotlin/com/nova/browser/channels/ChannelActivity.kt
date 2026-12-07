@@ -4,6 +4,7 @@ import android.app.Activity
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
@@ -583,21 +584,23 @@ class ChannelActivity : Activity() {
         val executor = io ?: return
         resolving = slot.url
         executor.execute {
-            val stream = ChannelFetcher.fetch(DailymotionLink.metadataUrl(videoId))
-                ?.let(DailymotionLink::playableUrl)
-            handler.post {
-                resolving = null
-                if (isFinishing || isDestroyed) return@post
-                if (stream == null) {
-                    if (onAirUrl == slot.url) showStatus(getString(R.string.channel_error_meta), retry = true)
-                    return@post
+            runCatching {
+                val stream = ChannelFetcher.fetch(DailymotionLink.metadataUrl(videoId))
+                    ?.let(DailymotionLink::playableUrl)
+                handler.post {
+                    resolving = null
+                    if (isFinishing || isDestroyed) return@post
+                    if (stream == null) {
+                        if (onAirUrl == slot.url) showStatus(getString(R.string.channel_error_meta), retry = true)
+                        return@post
+                    }
+                    resolved[slot.url] = stream
+                    fromMetadata += slot.url
+                    // The clock may have moved to another programme while the page was being read.
+                    if (onAirUrl != slot.url) return@post
+                    play(stream, offsetSeconds)
                 }
-                resolved[slot.url] = stream
-                fromMetadata += slot.url
-                // The clock may have moved to another programme while the page was being read.
-                if (onAirUrl != slot.url) return@post
-                play(stream, offsetSeconds)
-            }
+            }.onFailure { e -> reportWorkFailure(slot, e) }
         }
     }
 
@@ -612,23 +615,25 @@ class ChannelActivity : Activity() {
         val executor = io ?: return
         resolving = slot.url
         executor.execute {
-            val stream = ChannelFetcher.fetch(slot.url)?.let(LiiiLink::streamFromHtml)
-            handler.post {
-                resolving = null
-                if (isFinishing || isDestroyed) return@post
-                if (stream == null) {
-                    if (onAirUrl == slot.url) {
-                        pageMode = true
-                        playInPage(slot, offsetSeconds)
+            runCatching {
+                val stream = ChannelFetcher.fetch(slot.url)?.let(LiiiLink::streamFromHtml)
+                handler.post {
+                    resolving = null
+                    if (isFinishing || isDestroyed) return@post
+                    if (stream == null) {
+                        if (onAirUrl == slot.url) {
+                            pageMode = true
+                            playInPage(slot, offsetSeconds)
+                        }
+                        return@post
                     }
-                    return@post
+                    resolved[slot.url] = stream
+                    headersByUrl[stream] = LiiiLink.requestHeaders()
+                    if (onAirUrl != slot.url) return@post
+                    announceSource(android.net.Uri.parse(slot.url).host)
+                    play(stream, offsetSeconds)
                 }
-                resolved[slot.url] = stream
-                headersByUrl[stream] = LiiiLink.requestHeaders()
-                if (onAirUrl != slot.url) return@post
-                announceSource(android.net.Uri.parse(slot.url).host)
-                play(stream, offsetSeconds)
-            }
+            }.onFailure { e -> reportWorkFailure(slot, e) }
         }
     }
 
@@ -647,53 +652,55 @@ class ChannelActivity : Activity() {
         val executor = io ?: return
         resolving = slot.url
         executor.execute {
-            var stream: String? = null
-            var source: String? = null
-            val page = if (stopped || onAirUrl != slot.url) {
-                null
-            } else {
-                ChannelFetcher.fetchPage(slot.url)
-            }
-            val candidates = page?.let { ServerPageLink.embedUrlsFromHtml(it, slot.url) }
-                .orEmpty()
-                // liiivideo is blocked on the viewer's network and costs a full candidate timeout
-                // before it fails, so it goes last: the page's own order is kept for the rest.
-                .let { list -> list.filterNot { isLiiivideo(it) } + list.filter { isLiiivideo(it) } }
-            for (candidate in candidates) {
-                if (stopped || onAirUrl != slot.url) break
-                val found = if (VidaraLink.isPlayerPage(candidate)) {
-                    streamFromVidara(candidate)
+            runCatching {
+                var stream: String? = null
+                var source: String? = null
+                val page = if (stopped || onAirUrl != slot.url) {
+                    null
                 } else {
-                    ChannelFetcher.fetchPage(
-                        candidate,
-                        referer = ChannelFetcher.SERVER_PAGE_REFERER,
-                        timeoutMs = SERVER_CANDIDATE_TIMEOUT_MS
-                    )?.let(ServerPageLink::streamFromHtml)
+                    ChannelFetcher.fetchPage(slot.url)
                 }
-                if (found != null) {
-                    stream = found
-                    source = candidate
-                    break
-                }
-            }
-            handler.post {
-                resolving = null
-                if (stopped || isFinishing || isDestroyed) return@post
-                val found = stream
-                val from = source
-                if (found == null) {
-                    if (onAirUrl == slot.url) {
-                        pageMode = true
-                        playInPage(slot, offsetSeconds)
+                val candidates = page?.let { ServerPageLink.embedUrlsFromHtml(it, slot.url) }
+                    .orEmpty()
+                    // liiivideo is blocked on the viewer's network and costs a full candidate timeout
+                    // before it fails, so it goes last: the page's own order is kept for the rest.
+                    .let { list -> list.filterNot { isLiiivideo(it) } + list.filter { isLiiivideo(it) } }
+                for (candidate in candidates) {
+                    if (stopped || onAirUrl != slot.url) break
+                    val found = if (VidaraLink.isPlayerPage(candidate)) {
+                        streamFromVidara(candidate)
+                    } else {
+                        ChannelFetcher.fetchPage(
+                            candidate,
+                            referer = ChannelFetcher.SERVER_PAGE_REFERER,
+                            timeoutMs = SERVER_CANDIDATE_TIMEOUT_MS
+                        )?.let(ServerPageLink::streamFromHtml)
                     }
-                    return@post
+                    if (found != null) {
+                        stream = found
+                        source = candidate
+                        break
+                    }
                 }
-                resolved[slot.url] = found
-                headersByUrl[found] = headersForEmbed(from.orEmpty())
-                if (onAirUrl != slot.url) return@post
-                announceSource(from?.let { android.net.Uri.parse(it).host })
-                play(found, offsetSeconds)
-            }
+                handler.post {
+                    resolving = null
+                    if (stopped || isFinishing || isDestroyed) return@post
+                    val found = stream
+                    val from = source
+                    if (found == null) {
+                        if (onAirUrl == slot.url) {
+                            pageMode = true
+                            playInPage(slot, offsetSeconds)
+                        }
+                        return@post
+                    }
+                    resolved[slot.url] = found
+                    headersByUrl[found] = headersForEmbed(from.orEmpty())
+                    if (onAirUrl != slot.url) return@post
+                    announceSource(from?.let { android.net.Uri.parse(it).host })
+                    play(found, offsetSeconds)
+                }
+            }.onFailure { e -> reportWorkFailure(slot, e) }
         }
     }
 
@@ -737,7 +744,31 @@ class ChannelActivity : Activity() {
     private fun announceSource(host: String?) {
         if (host.isNullOrBlank() || host == announcedSource) return
         announcedSource = host
-        Toast.makeText(this, getString(R.string.channel_source, host), Toast.LENGTH_SHORT).show()
+        runCatching {
+            Toast.makeText(this, getString(R.string.channel_source, host), Toast.LENGTH_SHORT).show()
+        }.onFailure { e -> Log.e(TAG, "could not announce source", e) }
+    }
+
+    /**
+     * Turns a failure in the channel's background work into a status line with the retry button,
+     * the way every other dead end is shown, instead of letting it kill the process.
+     */
+    private fun reportWorkFailure(slot: ChannelSlot, error: Throwable) {
+        Log.e(TAG, "channel work failed for ${slot.url}", error)
+        handler.post {
+            resolving = null
+            if (isFinishing || isDestroyed) return@post
+            if (onAirUrl == slot.url) {
+                showStatus(
+                    getString(
+                        R.string.channel_error_work,
+                        error.javaClass.simpleName,
+                        error.message.orEmpty()
+                    ),
+                    retry = true
+                )
+            }
+        }
     }
 
     /**
@@ -752,26 +783,30 @@ class ChannelActivity : Activity() {
         // The watch page is what the browser itself already plays here; the embed is the lighter,
         // quieter retry when the page hands over nothing.
         view.resolve(slot.url, root) first@{ stream ->
-            if (isFinishing || isDestroyed) return@first
-            if (stream != null) {
-                useBrowserStream(slot, stream, offsetSeconds)
-                return@first
-            }
-            if (onAirUrl != slot.url) {
-                resolving = null
-                return@first
-            }
-            view.resolve(EMBED_PREFIX + videoId + EMBED_QUERY, root) second@{ embedded ->
-                if (isFinishing || isDestroyed) return@second
-                if (embedded != null) {
-                    useBrowserStream(slot, embedded, offsetSeconds)
-                } else {
-                    resolving = null
-                    if (onAirUrl == slot.url) {
-                        showStatus(getString(R.string.channel_error_page), retry = true)
-                    }
+            runCatching {
+                if (isFinishing || isDestroyed) return@first
+                if (stream != null) {
+                    useBrowserStream(slot, stream, offsetSeconds)
+                    return@first
                 }
-            }
+                if (onAirUrl != slot.url) {
+                    resolving = null
+                    return@first
+                }
+                view.resolve(EMBED_PREFIX + videoId + EMBED_QUERY, root) second@{ embedded ->
+                    runCatching {
+                        if (isFinishing || isDestroyed) return@second
+                        if (embedded != null) {
+                            useBrowserStream(slot, embedded, offsetSeconds)
+                        } else {
+                            resolving = null
+                            if (onAirUrl == slot.url) {
+                                showStatus(getString(R.string.channel_error_page), retry = true)
+                            }
+                        }
+                    }.onFailure { e -> reportWorkFailure(slot, e) }
+                }
+            }.onFailure { e -> reportWorkFailure(slot, e) }
         }
     }
 
@@ -1256,6 +1291,8 @@ class ChannelActivity : Activity() {
 
     companion object {
         const val EXTRA_CHANNEL_ID = "channel_id"
+
+        private const val TAG = "ChannelActivity"
 
         /** The embed player, which is what asks for a stream without a watch page's furniture. */
         private const val EMBED_PREFIX = "https://www.dailymotion.com/embed/video/"

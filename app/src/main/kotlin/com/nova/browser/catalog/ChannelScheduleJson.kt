@@ -26,7 +26,9 @@ data class ChannelSchedule(val slots: List<ChannelSlot>)
 
 object ChannelScheduleJson {
 
-    private const val MAX_SLOTS = 48
+    /** A day's file can be long: the Nelly channel carries 30 episodes plus 30 ad breaks (60 entries),
+     *  and the old cap of 48 cut the day's last episodes off. 96 leaves room for similar files. */
+    private const val MAX_SLOTS = 96
 
     /** Null when the document is not a schedule; unplayable programmes are skipped one by one. */
     fun parse(text: String): ChannelSchedule? {

@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "updated": "2026-12-07",
-  "note": "حلقات نيللي وشريهان الـ30 من كيو دراما (hd.q-drama.com)، متتالية من منتصف الليل وتدور في دورة يومية. الرابط في الملف صفحة التشغيل نفسها، ويستخرج التطبيق منها البث في الخلفية: يقرأ قائمة السيرفرات البديلة في الصفحة ويجرّبها بالترتيب حتى يجد رابط m3u8 أو mp4 يعمل، ثم يشغّله في المشغّل الأصلي. الرموز الموقّعة تُصدر مع كل تحميل صفحة، فلا يصلح أن تُكتب هنا.",
+  "updated": "2026-12-08",
+  "note": "حلقات نيللي وشريهان الـ30 من كيو دراما (hd.q-drama.com)، ويفصل بينها فاصل JASSIM TV (8 ثوانٍ) بعد كل حلقة. الرابط في الملف صفحة التشغيل نفسها، ويستخرج التطبيق منها البث في الخلفية. الفاصل ملف mp4 مباشر في catalog/media/jassim-tv-break.mp4.",
   "programs": [
     {
       "title": "الحلقة 1",
@@ -10,178 +10,358 @@
       "url": "https://hd.q-drama.com/play.php?vid=b6c18d4"
     },
     {
-      "title": "الحلقة 2",
+      "title": "",
       "start": "00:35:42",
+      "seconds": 8,
+      "url": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/media/jassim-tv-break.mp4"
+    },
+    {
+      "title": "الحلقة 2",
+      "start": "00:35:50",
       "seconds": 1582,
       "url": "https://hd.q-drama.com/play.php?vid=bfc19eb"
     },
     {
+      "title": "",
+      "start": "01:02:12",
+      "seconds": 8,
+      "url": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/media/jassim-tv-break.mp4"
+    },
+    {
       "title": "الحلقة 3",
-      "start": "01:02:04",
+      "start": "01:02:20",
       "seconds": 1564,
       "url": "https://hd.q-drama.com/play.php?vid=1522311"
     },
     {
+      "title": "",
+      "start": "01:28:24",
+      "seconds": 8,
+      "url": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/media/jassim-tv-break.mp4"
+    },
+    {
       "title": "الحلقة 4",
-      "start": "01:28:08",
+      "start": "01:28:32",
       "seconds": 1608,
       "url": "https://hd.q-drama.com/play.php?vid=e2fc59c"
     },
     {
+      "title": "",
+      "start": "01:55:20",
+      "seconds": 8,
+      "url": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/media/jassim-tv-break.mp4"
+    },
+    {
       "title": "الحلقة 5",
-      "start": "01:54:56",
+      "start": "01:55:28",
       "seconds": 1552,
       "url": "https://hd.q-drama.com/play.php?vid=f4cccb7"
     },
     {
+      "title": "",
+      "start": "02:21:20",
+      "seconds": 8,
+      "url": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/media/jassim-tv-break.mp4"
+    },
+    {
       "title": "الحلقة 6",
-      "start": "02:20:48",
+      "start": "02:21:28",
       "seconds": 1529,
       "url": "https://hd.q-drama.com/play.php?vid=123cb5d"
     },
     {
+      "title": "",
+      "start": "02:46:57",
+      "seconds": 8,
+      "url": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/media/jassim-tv-break.mp4"
+    },
+    {
       "title": "الحلقة 7",
-      "start": "02:46:17",
+      "start": "02:47:05",
       "seconds": 1439,
       "url": "https://hd.q-drama.com/play.php?vid=20d1d3f"
     },
     {
+      "title": "",
+      "start": "03:11:04",
+      "seconds": 8,
+      "url": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/media/jassim-tv-break.mp4"
+    },
+    {
       "title": "الحلقة 8",
-      "start": "03:10:16",
+      "start": "03:11:12",
       "seconds": 1467,
       "url": "https://hd.q-drama.com/play.php?vid=4c35e14"
     },
     {
+      "title": "",
+      "start": "03:35:39",
+      "seconds": 8,
+      "url": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/media/jassim-tv-break.mp4"
+    },
+    {
       "title": "الحلقة 9",
-      "start": "03:34:43",
+      "start": "03:35:47",
       "seconds": 1536,
       "url": "https://hd.q-drama.com/play.php?vid=f921fef"
     },
     {
+      "title": "",
+      "start": "04:01:23",
+      "seconds": 8,
+      "url": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/media/jassim-tv-break.mp4"
+    },
+    {
       "title": "الحلقة 10",
-      "start": "04:00:19",
+      "start": "04:01:31",
       "seconds": 1599,
       "url": "https://hd.q-drama.com/play.php?vid=3e677ec"
     },
     {
+      "title": "",
+      "start": "04:28:10",
+      "seconds": 8,
+      "url": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/media/jassim-tv-break.mp4"
+    },
+    {
       "title": "الحلقة 11",
-      "start": "04:26:58",
+      "start": "04:28:18",
       "seconds": 1492,
       "url": "https://hd.q-drama.com/play.php?vid=efbdca9"
     },
     {
+      "title": "",
+      "start": "04:53:10",
+      "seconds": 8,
+      "url": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/media/jassim-tv-break.mp4"
+    },
+    {
       "title": "الحلقة 12",
-      "start": "04:51:50",
+      "start": "04:53:18",
       "seconds": 1447,
       "url": "https://hd.q-drama.com/play.php?vid=3aa6a10"
     },
     {
+      "title": "",
+      "start": "05:17:25",
+      "seconds": 8,
+      "url": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/media/jassim-tv-break.mp4"
+    },
+    {
       "title": "الحلقة 13",
-      "start": "05:15:57",
+      "start": "05:17:33",
       "seconds": 1546,
       "url": "https://hd.q-drama.com/play.php?vid=3ecb25f"
     },
     {
+      "title": "",
+      "start": "05:43:19",
+      "seconds": 8,
+      "url": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/media/jassim-tv-break.mp4"
+    },
+    {
       "title": "الحلقة 14",
-      "start": "05:41:43",
+      "start": "05:43:27",
       "seconds": 1448,
       "url": "https://hd.q-drama.com/play.php?vid=9fe7c1e"
     },
     {
+      "title": "",
+      "start": "06:07:35",
+      "seconds": 8,
+      "url": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/media/jassim-tv-break.mp4"
+    },
+    {
       "title": "الحلقة 15",
-      "start": "06:05:51",
+      "start": "06:07:43",
       "seconds": 1466,
       "url": "https://hd.q-drama.com/play.php?vid=1f90590"
     },
     {
+      "title": "",
+      "start": "06:32:09",
+      "seconds": 8,
+      "url": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/media/jassim-tv-break.mp4"
+    },
+    {
       "title": "الحلقة 16",
-      "start": "06:30:17",
+      "start": "06:32:17",
       "seconds": 1388,
       "url": "https://hd.q-drama.com/play.php?vid=a4c5a2e"
     },
     {
+      "title": "",
+      "start": "06:55:25",
+      "seconds": 8,
+      "url": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/media/jassim-tv-break.mp4"
+    },
+    {
       "title": "الحلقة 17",
-      "start": "06:53:25",
+      "start": "06:55:33",
       "seconds": 1446,
       "url": "https://hd.q-drama.com/play.php?vid=6b5fb9b"
     },
     {
+      "title": "",
+      "start": "07:19:39",
+      "seconds": 8,
+      "url": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/media/jassim-tv-break.mp4"
+    },
+    {
       "title": "الحلقة 18",
-      "start": "07:17:31",
+      "start": "07:19:47",
       "seconds": 1540,
       "url": "https://hd.q-drama.com/play.php?vid=49d72fa"
     },
     {
+      "title": "",
+      "start": "07:45:27",
+      "seconds": 8,
+      "url": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/media/jassim-tv-break.mp4"
+    },
+    {
       "title": "الحلقة 19",
-      "start": "07:43:11",
+      "start": "07:45:35",
       "seconds": 1485,
       "url": "https://hd.q-drama.com/play.php?vid=61800a0"
     },
     {
+      "title": "",
+      "start": "08:10:20",
+      "seconds": 8,
+      "url": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/media/jassim-tv-break.mp4"
+    },
+    {
       "title": "الحلقة 20",
-      "start": "08:07:56",
+      "start": "08:10:28",
       "seconds": 1509,
       "url": "https://hd.q-drama.com/play.php?vid=074713b"
     },
     {
+      "title": "",
+      "start": "08:35:37",
+      "seconds": 8,
+      "url": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/media/jassim-tv-break.mp4"
+    },
+    {
       "title": "الحلقة 21",
-      "start": "08:33:05",
+      "start": "08:35:45",
       "seconds": 1538,
       "url": "https://hd.q-drama.com/play.php?vid=ffea7b4"
     },
     {
+      "title": "",
+      "start": "09:01:23",
+      "seconds": 8,
+      "url": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/media/jassim-tv-break.mp4"
+    },
+    {
       "title": "الحلقة 22",
-      "start": "08:58:43",
+      "start": "09:01:31",
       "seconds": 1606,
       "url": "https://hd.q-drama.com/play.php?vid=2a6204e"
     },
     {
+      "title": "",
+      "start": "09:28:17",
+      "seconds": 8,
+      "url": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/media/jassim-tv-break.mp4"
+    },
+    {
       "title": "الحلقة 23",
-      "start": "09:25:29",
+      "start": "09:28:25",
       "seconds": 1286,
       "url": "https://hd.q-drama.com/play.php?vid=0165682"
     },
     {
+      "title": "",
+      "start": "09:49:51",
+      "seconds": 8,
+      "url": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/media/jassim-tv-break.mp4"
+    },
+    {
       "title": "الحلقة 24",
-      "start": "09:46:55",
+      "start": "09:49:59",
       "seconds": 1377,
       "url": "https://hd.q-drama.com/play.php?vid=5c4bbd2"
     },
     {
+      "title": "",
+      "start": "10:12:56",
+      "seconds": 8,
+      "url": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/media/jassim-tv-break.mp4"
+    },
+    {
       "title": "الحلقة 25",
-      "start": "10:09:52",
+      "start": "10:13:04",
       "seconds": 1347,
       "url": "https://hd.q-drama.com/play.php?vid=7a0ca2d"
     },
     {
+      "title": "",
+      "start": "10:35:31",
+      "seconds": 8,
+      "url": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/media/jassim-tv-break.mp4"
+    },
+    {
       "title": "الحلقة 26",
-      "start": "10:32:19",
+      "start": "10:35:39",
       "seconds": 1309,
       "url": "https://hd.q-drama.com/play.php?vid=9bd8190"
     },
     {
+      "title": "",
+      "start": "10:57:28",
+      "seconds": 8,
+      "url": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/media/jassim-tv-break.mp4"
+    },
+    {
       "title": "الحلقة 27",
-      "start": "10:54:08",
+      "start": "10:57:36",
       "seconds": 1461,
       "url": "https://hd.q-drama.com/play.php?vid=eee2539"
     },
     {
+      "title": "",
+      "start": "11:21:57",
+      "seconds": 8,
+      "url": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/media/jassim-tv-break.mp4"
+    },
+    {
       "title": "الحلقة 28",
-      "start": "11:18:29",
+      "start": "11:22:05",
       "seconds": 1382,
       "url": "https://hd.q-drama.com/play.php?vid=f7eea8b"
     },
     {
+      "title": "",
+      "start": "11:45:07",
+      "seconds": 8,
+      "url": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/media/jassim-tv-break.mp4"
+    },
+    {
       "title": "الحلقة 29",
-      "start": "11:41:31",
+      "start": "11:45:15",
       "seconds": 1517,
       "url": "https://hd.q-drama.com/play.php?vid=650cedb"
     },
     {
+      "title": "",
+      "start": "12:10:32",
+      "seconds": 8,
+      "url": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/media/jassim-tv-break.mp4"
+    },
+    {
       "title": "الحلقة 30",
-      "start": "12:06:48",
+      "start": "12:10:40",
       "seconds": 1328,
       "url": "https://hd.q-drama.com/play.php?vid=3aa4294"
+    },
+    {
+      "title": "",
+      "start": "12:32:48",
+      "seconds": 8,
+      "url": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/media/jassim-tv-break.mp4"
     }
   ]
 }

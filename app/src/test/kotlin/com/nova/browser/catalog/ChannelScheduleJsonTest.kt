@@ -64,6 +64,17 @@ class ChannelScheduleJsonTest {
         assertNull(ChannelScheduleJson.minutesOf(null))
     }
 
+    @Test fun `a 60-programme day with ad breaks keeps every entry`() {
+        // Nelly: 30 episodes plus 30 breaks; the old 48-slot cap cut the day's last episodes.
+        val programs = (0 until 60).joinToString(",") { i ->
+            val minute = i * 10
+            val start = "%02d:%02d".format(minute / 60, minute % 60)
+            """{"title":"p$i","start":"$start","seconds":600,"url":"https://cdn.net/p$i.mp4"}"""
+        }
+        val schedule = ChannelScheduleJson.parse("""{"programs":[$programs]}""")!!
+        assertEquals(60, schedule.slots.size)
+    }
+
     @Test fun `a schedule survives a round trip through the cache format`() {
         val parsed = ChannelScheduleJson.parse(sample)!!
         val again = ChannelScheduleJson.parse(ChannelScheduleJson.toJson(parsed))!!

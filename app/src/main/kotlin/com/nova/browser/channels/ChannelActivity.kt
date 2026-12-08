@@ -1081,11 +1081,8 @@ class ChannelActivity : Activity() {
         val visible = overlaySettings.clockOverride ?: current.showClock
         clock.visibility = if (visible) View.VISIBLE else View.GONE
         clock.textSize = overlaySettings.clockSizeSp.toFloat()
-        clock.typeface = when (overlaySettings.clockFont) {
-            TickerFont.THMANYAH -> Thmanyah.typeface(this, Thmanyah.WEIGHT_MEDIUM)
-            TickerFont.SYSTEM ->
-                android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
-        }
+        // The whole channel is Thmanyah Sans, so the clock is too — no per-channel choice.
+        clock.typeface = Thmanyah.typeface(this, Thmanyah.WEIGHT_MEDIUM)
         val placed = ClockPlacement.place(overlaySettings.clockAnchor, resources.displayMetrics.density)
         (clock.layoutParams as? FrameLayout.LayoutParams)?.let { params ->
             params.gravity = placed.gravity

@@ -35,7 +35,6 @@ data class OverlaySettings(
     val holdSeconds: Int = 6,
     /** null = the channel's own switch decides; true/false override it. */
     val clockOverride: Boolean? = null,
-    val clockFont: TickerFont = TickerFont.THMANYAH,
     val clockSizeSp: Int = 20,
     /** The screen corner the clock sits in; the channel file has no opinion on it. */
     val clockAnchor: ClockAnchor = ClockAnchor.BOTTOM_LEFT,

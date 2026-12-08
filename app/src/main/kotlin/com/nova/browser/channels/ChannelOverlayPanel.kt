@@ -188,9 +188,6 @@ class ChannelOverlayPanel(context: Context) : FrameLayout(context) {
         row(context.getString(R.string.overlay_clock_anchor), { anchorName(settings.clockAnchor) }) { d ->
             settings = settings.copy(clockAnchor = ClockPlacement.next(settings.clockAnchor, d)); push()
         }
-        row(context.getString(R.string.overlay_clock_font), { fontName(settings.clockFont) }) { d ->
-            settings = settings.copy(clockFont = other(settings.clockFont, d)); push()
-        }
         row(context.getString(R.string.overlay_clock_size), { "${settings.clockSizeSp}" }) { d ->
             settings = settings.copy(clockSizeSp = (settings.clockSizeSp + 2 * d).coerceIn(12, 40)); push()
         }

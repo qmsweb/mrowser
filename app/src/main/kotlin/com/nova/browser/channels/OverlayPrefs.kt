@@ -45,7 +45,6 @@ object OverlayPrefs {
                 1 -> true
                 else -> null
             },
-            clockFont = enumOf(p.getString("clock_font", null), d.clockFont),
             clockSizeSp = p.getInt("clock_text_sp", d.clockSizeSp).coerceIn(12, 40),
             clockAnchor = enumOf(p.getString("clock_anchor", null), d.clockAnchor),
             bgOpacity = p.getInt("ticker_bg_op", d.bgOpacity).coerceIn(0, 100),
@@ -70,7 +69,6 @@ object OverlayPrefs {
             .putInt("ticker_speed", s.speedDp)
             .putInt("ticker_hold", s.holdSeconds)
             .putInt("clock_override", when (s.clockOverride) { false -> 0; true -> 1; null -> -1 })
-            .putString("clock_font", s.clockFont.name)
             .putInt("clock_text_sp", s.clockSizeSp)
             .putString("clock_anchor", s.clockAnchor.name)
             .putInt("ticker_bg_op", s.bgOpacity)

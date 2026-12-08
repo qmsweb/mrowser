@@ -66,9 +66,9 @@
       "logo": {
         "url": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/covers/nelly-2026-12b.png",
         "anchor": "topRight",
-        "right": 32,
-        "top": 32,
-        "size": 96,
+        "right": 52,
+        "top": 44,
+        "size": 76,
         "onScreen": true
       },
       "cover": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/covers/nelly-2026-12b.png",

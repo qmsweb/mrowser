@@ -90,6 +90,9 @@ object LiiiLink {
         "Origin" to "https://liiivideo.com"
     )
 
+    /** The packer's own digit alphabet, case-sensitive as it writes it: 0-9, then a-z, then A-Z. */
+    private const val DIGITS = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
     /**
      * The HTML with the packed block expanded, or the HTML unchanged when it was not packed.
      * The algorithm is the packer's own: a word token that is a number in base `a` and lands
@@ -98,11 +101,15 @@ object LiiiLink {
     fun unpack(html: String): String {
         val match = PACKED.find(html) ?: return html
         val payload = match.groupValues[1]
+        // `a` is the packer's radix and real pages use 61 and 62 as well as 36. Anything outside
+        // 2..62 (or not a number at all) is not a block we can read, so the page is left untouched
+        // rather than letting Kotlin's own radix check throw.
         val base = match.groupValues[2].toIntOrNull() ?: return html
+        if (base !in 2..62) return html
         val words = match.groupValues[4].split('|')
         val expanded = Regex("""\b[0-9A-Za-z]+\b""").replace(payload) { token ->
-            val index = token.value.toIntOrNull(base)
-            if (index != null && index < words.size && words[index].isNotEmpty()) {
+            val index = decode(token.value, base, words.size)
+            if (index != null && words[index].isNotEmpty()) {
                 words[index]
             } else {
                 token.value
@@ -111,5 +118,22 @@ object LiiiLink {
         // Keep the rest of the page: a plain player config next to the packed block must survive
         // so [streamFromHtml] can still see it.
         return html.substring(0, match.range.first) + expanded + html.substring(match.range.last + 1)
+    }
+
+    /**
+     * The dictionary index [token] names in [base], or null when it is not a word of that packer:
+     * a character outside the packer's alphabet for that base, or an index past [wordCount].
+     */
+    private fun decode(token: String, base: Int, wordCount: Int): Int? {
+        if (token.isEmpty()) return null
+        var value = 0L
+        for (c in token) {
+            val digit = DIGITS.indexOf(c)
+            if (digit < 0 || digit >= base) return null
+            value = value * base + digit
+            // Stops an absurdly long token from overflowing, too.
+            if (value >= wordCount) return null
+        }
+        return value.toInt()
     }
 }

@@ -149,7 +149,6 @@
     <!-- خطأ غير متوقع في عمل القناة الخلفي: يظهر على الشاشة بدل إغلاق القناة. -->
     <string name="channel_error_work">تعذّر استخراج البث (%1$s: %2$s)</string>
     <!-- اسم المضيف الذي جاء منه البث المستخرج، مرة واحدة عند التشغيل. -->
-    <string name="channel_source">المصدر: %1$s</string>
     <string name="channel_retry">إعادة المحاولة</string>
     <string name="channel_logo_hint">موضع الشعار من اليمين: %1$d — يمين/يسار للتعديل، OK للحفظ، رجوع للإلغاء</string>
 
@@ -196,6 +195,11 @@
     <string name="overlay_clock_channel">حسب القناة</string>
     <string name="overlay_clock_font">خط الساعة</string>
     <string name="overlay_clock_size">حجم الساعة</string>
+    <string name="overlay_clock_anchor">موضع الساعة</string>
+    <string name="overlay_clock_anchor_bottom_left">أسفل يسار</string>
+    <string name="overlay_clock_anchor_bottom_right">أسفل يمين</string>
+    <string name="overlay_clock_anchor_top_left">أعلى يسار</string>
+    <string name="overlay_clock_anchor_top_right">أعلى يمين</string>
     <string name="overlay_logo_position">موضع الشعار</string>
     <string name="overlay_logo_open">افتح بالريموت ›</string>
     <string name="overlay_on">مفعّل</string>

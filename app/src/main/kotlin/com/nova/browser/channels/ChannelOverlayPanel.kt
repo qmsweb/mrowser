@@ -185,6 +185,9 @@ class ChannelOverlayPanel(context: Context) : FrameLayout(context) {
         row(context.getString(R.string.overlay_clock), { clockName(settings.clockOverride) }) { d ->
             settings = settings.copy(clockOverride = otherClock(settings.clockOverride, d)); push()
         }
+        row(context.getString(R.string.overlay_clock_anchor), { anchorName(settings.clockAnchor) }) { d ->
+            settings = settings.copy(clockAnchor = ClockPlacement.next(settings.clockAnchor, d)); push()
+        }
         row(context.getString(R.string.overlay_clock_font), { fontName(settings.clockFont) }) { d ->
             settings = settings.copy(clockFont = other(settings.clockFont, d)); push()
         }
@@ -228,6 +231,15 @@ class ChannelOverlayPanel(context: Context) : FrameLayout(context) {
 
     private fun fontName(font: TickerFont) = context.getString(
         if (font == TickerFont.THMANYAH) R.string.overlay_font_thmanyah else R.string.overlay_font_system
+    )
+
+    private fun anchorName(anchor: ClockAnchor) = context.getString(
+        when (anchor) {
+            ClockAnchor.BOTTOM_LEFT -> R.string.overlay_clock_anchor_bottom_left
+            ClockAnchor.BOTTOM_RIGHT -> R.string.overlay_clock_anchor_bottom_right
+            ClockAnchor.TOP_LEFT -> R.string.overlay_clock_anchor_top_left
+            ClockAnchor.TOP_RIGHT -> R.string.overlay_clock_anchor_top_right
+        }
     )
 
     private fun clockName(value: Boolean?) = context.getString(

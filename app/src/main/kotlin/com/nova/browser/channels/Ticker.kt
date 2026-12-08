@@ -37,6 +37,8 @@ data class OverlaySettings(
     val clockOverride: Boolean? = null,
     val clockFont: TickerFont = TickerFont.THMANYAH,
     val clockSizeSp: Int = 20,
+    /** The screen corner the clock sits in; the channel file has no opinion on it. */
+    val clockAnchor: ClockAnchor = ClockAnchor.BOTTOM_LEFT,
     /** The bar's own opacity in percent; 100 keeps whatever alpha the colour carries. */
     val bgOpacity: Int = 100,
     /** Screen dimming, 0..[MAX_DIM_PERCENT]: the channel keeps its own level. */

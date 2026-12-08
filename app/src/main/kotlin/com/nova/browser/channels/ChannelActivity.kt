@@ -13,7 +13,6 @@ import android.graphics.BitmapFactory
 import android.view.Gravity
 import android.widget.FrameLayout
 import android.widget.TextView
-import android.widget.Toast
 import com.nova.browser.catalog.LogoAnchor
 import com.nova.browser.catalog.LogoPlacement
 import androidx.annotation.OptIn
@@ -74,6 +73,7 @@ class ChannelActivity : Activity() {
 
     private lateinit var playerView: PlayerView
     private lateinit var clock: TextView
+    private lateinit var episodeChip: TextView
     private lateinit var newsTicker: NewsTickerView
     private lateinit var panel: ChannelOverlayPanel
     private lateinit var logo: AnimatedLogoView
@@ -117,9 +117,6 @@ class ChannelActivity : Activity() {
     /** Set on stop/destroy so a fetch already in flight cannot start a page after the channel left. */
     @Volatile
     private var stopped = false
-
-    /** The source host last named on screen, so a schedule cycle does not repeat the same line. */
-    private var announcedSource: String? = null
 
     /** Manifests already resolved for a slot's page URL, and the one being resolved right now. */
     private val resolved = HashMap<String, String>()
@@ -202,6 +199,7 @@ class ChannelActivity : Activity() {
 
         playerView = findViewById(R.id.channelPlayerView)
         clock = findViewById(R.id.channelClock)
+        episodeChip = findViewById(R.id.channelEpisode)
         newsTicker = findViewById(R.id.channelTicker)
         overlaySettings = OverlayPrefs.load(this)
         panel = ChannelOverlayPanel(this)
@@ -535,11 +533,18 @@ class ChannelActivity : Activity() {
     /** Puts the clip the clock says is on air on screen, at its own live offset. */
     private fun syncSchedule(force: Boolean = false) {
         val exo = player ?: return
-        if (slots.isEmpty()) return
+        if (slots.isEmpty()) {
+            updateEpisode(null)
+            return
+        }
         val now = Calendar.getInstance()
         val minute = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE)
-        val onAir = ChannelLive.playing(slots, minute, now.get(Calendar.SECOND)) ?: return
+        val onAir = ChannelLive.playing(slots, minute, now.get(Calendar.SECOND)) ?: run {
+            updateEpisode(null)
+            return
+        }
         val slot = onAir.slot
+        updateEpisode(slot)
         // A refresh that kept the same clip on air must not restart it, even when the schedule
         // moved that clip to another slot or edited its neighbours.
         if (!force && ChannelLive.keepsPlaying(onAirUrl, onAir)) {
@@ -549,6 +554,17 @@ class ChannelActivity : Activity() {
         onAirIndex = onAir.index
         onAirUrl = slot.url
         playSlot(slot, onAir.offsetSeconds)
+    }
+
+    /** Shows the on-air slot's own title, but only for a channel that asked for the chip. */
+    private fun updateEpisode(slot: ChannelSlot?) {
+        val text = EpisodeChip.text(channel?.episode == true, slot?.title)
+        if (text == null) {
+            episodeChip.visibility = View.GONE
+            return
+        }
+        episodeChip.text = text
+        episodeChip.visibility = View.VISIBLE
     }
 
     /**
@@ -630,7 +646,6 @@ class ChannelActivity : Activity() {
                     resolved[slot.url] = stream
                     headersByUrl[stream] = LiiiLink.requestHeaders()
                     if (onAirUrl != slot.url) return@post
-                    announceSource(android.net.Uri.parse(slot.url).host)
                     play(stream, offsetSeconds)
                 }
             }.onFailure { e -> reportWorkFailure(slot, e) }
@@ -697,7 +712,6 @@ class ChannelActivity : Activity() {
                     resolved[slot.url] = found
                     headersByUrl[found] = headersForEmbed(from.orEmpty())
                     if (onAirUrl != slot.url) return@post
-                    announceSource(from?.let { android.net.Uri.parse(it).host })
                     play(found, offsetSeconds)
                 }
             }.onFailure { e -> reportWorkFailure(slot, e) }
@@ -738,15 +752,6 @@ class ChannelActivity : Activity() {
         val scheme = uri.scheme ?: return emptyMap()
         val host = uri.host ?: return emptyMap()
         return mapOf("Referer" to embedUrl, "Origin" to "$scheme://$host")
-    }
-
-    /** Names the source host once, as the channel promised, without repeating it every cycle. */
-    private fun announceSource(host: String?) {
-        if (host.isNullOrBlank() || host == announcedSource) return
-        announcedSource = host
-        runCatching {
-            Toast.makeText(this, getString(R.string.channel_source, host), Toast.LENGTH_SHORT).show()
-        }.onFailure { e -> Log.e(TAG, "could not announce source", e) }
     }
 
     /**
@@ -1075,6 +1080,12 @@ class ChannelActivity : Activity() {
             TickerFont.THMANYAH -> Thmanyah.typeface(this, Thmanyah.WEIGHT_MEDIUM)
             TickerFont.SYSTEM ->
                 android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+        }
+        val placed = ClockPlacement.place(overlaySettings.clockAnchor, resources.displayMetrics.density)
+        (clock.layoutParams as? FrameLayout.LayoutParams)?.let { params ->
+            params.gravity = placed.gravity
+            params.setMargins(placed.leftPx, placed.topPx, placed.rightPx, placed.bottomPx)
+            clock.layoutParams = params
         }
     }
 

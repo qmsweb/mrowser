@@ -78,6 +78,21 @@ class ChannelJsonTest {
         assertEquals(false, again[1].showClock)
     }
 
+    @Test fun `the episode chip is only on where the file asks, and survives the cache`() {
+        val doc = """
+            {"channels":[
+              {"id":"a","name":"أ","schedule":"https://cdn.net/a.json"},
+              {"id":"b","name":"ب","schedule":"https://cdn.net/b.json","episode":true}
+            ]}
+        """.trimIndent()
+        val channels = ChannelJson.parse(doc)!!.channels
+        assertEquals(false, channels[0].episode)
+        assertEquals(true, channels[1].episode)
+        val again = ChannelJson.parse(ChannelJson.toJson(ChannelJson.parse(doc)!!))!!.channels
+        assertEquals(true, again[1].episode)
+        assertEquals(false, again[0].episode)
+    }
+
     @Test fun `nonsense margins are dropped, not applied`() {
         val doc = """
             {"channels":[{"id":"c","name":"ج","logo":{"url":"https://x.net/c.png","right":-5,"size":9999},

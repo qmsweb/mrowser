@@ -68,10 +68,12 @@
         "anchor": "topRight",
         "right": 32,
         "top": 32,
-        "size": 160
+        "size": 96,
+        "onScreen": true
       },
       "cover": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/covers/nelly.png",
       "schedule": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/channels/nelly.json",
+      "episode": true,
       "clock": false
     }
   ]

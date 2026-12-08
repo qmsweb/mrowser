@@ -28,6 +28,8 @@ data class Channel(
      * own default (`fit`): the file only overrides it when it has an opinion.
      */
     val fill: VideoFill? = null,
+    /** Whether the player shows the on-air episode's title as a chip; off unless the file asks. */
+    val episode: Boolean = false,
     /** The channel's news ticker: what it says, and whether it starts on. Null = no ticker. */
     val ticker: TickerSpec? = null
 )
@@ -87,6 +89,7 @@ object ChannelJson {
                 scheduleUrl = schedule,
                 showClock = o.optBoolean("clock", true),
                 fill = VideoFill.of(o.optString("fill").ifBlank { o.optString("resize") }),
+                episode = o.optBoolean("episode", false),
                 ticker = TickerJson.parse(o.opt("ticker"))
             )
         }
@@ -148,6 +151,7 @@ object ChannelJson {
             append(",\"schedule\":\"").append(esc(channel.scheduleUrl)).append("\"")
             if (!channel.showClock) append(",\"clock\":false")
             channel.fill?.let { append(",\"fill\":\"").append(it.key).append("\"") }
+            if (channel.episode) append(",\"episode\":true")
             if (channel.ticker != null) append(",\"ticker\":").append(TickerJson.toJson(channel.ticker))
             append("}")
         }

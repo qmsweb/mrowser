@@ -201,6 +201,10 @@ class ChannelActivity : Activity() {
         clock = findViewById(R.id.channelClock)
         episodeChip = findViewById(R.id.channelEpisode)
         newsTicker = findViewById(R.id.channelTicker)
+        // An asset face needs code: the layouts carry no fontFamily for these, and Thmanyah Sans
+        // is what the channel player's text is drawn in.
+        clock.typeface = Thmanyah.typeface(this, Thmanyah.WEIGHT_MEDIUM)
+        episodeChip.typeface = Thmanyah.typeface(this, Thmanyah.WEIGHT_MEDIUM)
         overlaySettings = OverlayPrefs.load(this)
         panel = ChannelOverlayPanel(this)
         findViewById<FrameLayout>(R.id.channelRoot)?.addView(
@@ -225,6 +229,7 @@ class ChannelActivity : Activity() {
         logo = findViewById(R.id.channelLogo)
         status = findViewById(R.id.channelStatus)
         statusText = findViewById(R.id.channelStatusText)
+        statusText.typeface = Thmanyah.typeface(this, Thmanyah.WEIGHT_MEDIUM)
         logoHint = findViewById(R.id.channelLogoHint)
         retryButton = findViewById(R.id.channelRetryButton)
         dimOverlay = findViewById(R.id.dimOverlay)

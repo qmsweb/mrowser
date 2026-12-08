@@ -40,6 +40,7 @@ import com.nova.browser.catalog.ChannelStore
 import com.nova.browser.catalog.ProgramCards
 import com.nova.browser.catalog.VideoFill
 import com.nova.browser.catalog.ScheduleStore
+import com.nova.browser.catalog.sameConfig
 import com.nova.browser.stream.DailymotionLink
 import com.nova.browser.stream.LiiiLink
 import com.nova.browser.stream.ServerPageLink
@@ -235,17 +236,10 @@ class ChannelActivity : Activity() {
         dimOverlay = findViewById(R.id.dimOverlay)
         dimOverlay.apply(overlaySettings.dimPercent)
         retryButton.setOnClickListener { channel?.let(::startChannel) }
-        // Rotation, a resolution switch or a first layout: the picture rect changed with it.
-        playerView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> layoutLogo() }
-
-        // The logo lives inside media3's own content frame, which is the picture's rectangle in
-        // "fit" mode. Its gravity then means "bottom-right of the picture", not of the screen, and
-        // no arithmetic of ours can put it in the black bar or on the wrong side.
+        // Rotation, a resolution switch or a first layout: the picture rect changed with it. The
+        // logo may also have been waiting on the root until this frame had a size.
         contentFrame = playerView.findViewById(androidx.media3.ui.R.id.exo_content_frame)
-        contentFrame?.let { frame ->
-            (logo.parent as? android.view.ViewGroup)?.removeView(logo)
-            frame.addView(logo, FrameLayout.LayoutParams(0, 0))
-        }
+        playerView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> placeLogo() }
 
         val channelId = intent.getStringExtra(EXTRA_CHANNEL_ID)
         if (channelId.isNullOrBlank()) {
@@ -267,18 +261,49 @@ class ChannelActivity : Activity() {
         )
         repository = repo
         showStatus(getString(R.string.channel_loading))
-        repo.load { catalog ->
-            if (isFinishing || isDestroyed) return@load
-            val found = catalog?.channels?.firstOrNull { it.id == channelId }
-            if (found == null) {
-                showStatus(getString(R.string.channel_unavailable))
-                repo.load { retry ->
-                    val again = retry?.channels?.firstOrNull { it.id == channelId }
-                    if (again != null && !isFinishing) startChannel(again)
-                }
-            } else {
-                startChannel(found)
+        // The disk cache opens the channel at once. A fresh lineup is asked for separately, so a
+        // catalog edit (a replaced cover, a moved logo) lands on this opening rather than waiting
+        // for load()'s refresh throttle — and without restarting the picture.
+        val cached = repo.cached()?.channels?.firstOrNull { it.id == channelId }
+        if (cached != null) {
+            startChannel(cached)
+            repo.refreshNow { fresh ->
+                if (isFinishing || isDestroyed) return@refreshNow
+                // A failed fetch answers with the same cache; the cached look stays untouched.
+                if (repo.lastFetchFailed()) return@refreshNow
+                val updated = fresh?.channels?.firstOrNull { it.id == channelId }
+                    ?: return@refreshNow
+                reapplyConfig(updated)
             }
+        } else {
+            // Nothing cached: ask the repository, whose own refresh will answer with the network.
+            repo.load { catalog ->
+                if (isFinishing || isDestroyed) return@load
+                val found = catalog?.channels?.firstOrNull { it.id == channelId }
+                if (found == null) {
+                    showStatus(getString(R.string.channel_unavailable))
+                } else if (channel == null) {
+                    startChannel(found)
+                } else {
+                    reapplyConfig(found)
+                }
+            }
+        }
+    }
+
+    /**
+     * Applies a fresh lineup entry to the channel already on air. Only fields the viewer can see
+     * are touched, and the media item is never replaced, so an artwork edit lands without a cut.
+     */
+    private fun reapplyConfig(updated: Channel) {
+        val before = channel ?: return
+        if (sameConfig(before, updated)) return
+        if (updated.logo != before.logo) applyLogo(updated.logo)
+        if (updated.fill != before.fill) applyFill(updated.fill)
+        channel = updated
+        if (updated.showClock != before.showClock || updated.episode != before.episode) {
+            applyOverlays()
+            if (updated.episode != before.episode) updateEpisode(slots.getOrNull(onAirIndex))
         }
     }
 
@@ -329,7 +354,7 @@ class ChannelActivity : Activity() {
             logo.visibility = View.GONE
             return
         }
-        attachLogo(config.onScreen)
+        attachLogo(config)
         layoutLogo()
 
         val animated = config.animatedUrl
@@ -371,21 +396,36 @@ class ChannelActivity : Activity() {
      * Where the logo lives. Inside the picture (the default) its margins are measured from the
      * broadcast's own rectangle, so a pillarboxed channel keeps its bug in the picture. Pinned to
      * the screen, the margins are measured from the TV's edges and the fill mode cannot move it.
+     *
+     * Until the picture box exists there is no rectangle to be "inside" of, so an in-picture logo
+     * waits on the root: that is what puts it on screen while the channel is still loading. It
+     * moves into the frame later, once that frame has a measured size.
      */
-    private fun attachLogo(onScreen: Boolean) {
-        val target: android.view.ViewGroup = if (onScreen) {
-            findViewById<android.view.ViewGroup>(R.id.channelRoot) ?: return
-        } else {
-            contentFrame ?: findViewById<android.view.ViewGroup>(R.id.channelRoot) ?: return
-        }
+    private fun attachLogo(config: com.nova.browser.catalog.ChannelLogo) {
+        val root = findViewById<android.view.ViewGroup>(R.id.channelRoot) ?: return
+        val frame = contentFrame
+        val frameReady = frame != null && frame.width > 0 && frame.height > 0
+        val target: android.view.ViewGroup = if (config.onScreen || !frameReady) root else frame!!
         if (logo.parent === target) return
         (logo.parent as? android.view.ViewGroup)?.removeView(logo)
         // The root's dim overlay is the last child; a screen-pinned logo must stay under it.
-        if (::dimOverlay.isInitialized && target === findViewById<android.view.ViewGroup>(R.id.channelRoot)) {
-            target.addView(logo, target.indexOfChild(dimOverlay).coerceAtLeast(0), FrameLayout.LayoutParams(0, 0))
+        if (target === root) {
+            val index = if (::dimOverlay.isInitialized) {
+                target.indexOfChild(dimOverlay).coerceAtLeast(0)
+            } else {
+                target.childCount
+            }
+            target.addView(logo, index, FrameLayout.LayoutParams(0, 0))
         } else {
             target.addView(logo, FrameLayout.LayoutParams(0, 0))
         }
+    }
+
+    /** Re-seats the logo for the current picture box (if any) and lays it out again. */
+    private fun placeLogo() {
+        val config = logoConfig ?: return
+        attachLogo(config)
+        layoutLogo()
     }
 
     /** The distance showing on screen: what the viewer saved, else what the channel file says. */
@@ -399,12 +439,13 @@ class ChannelActivity : Activity() {
      */
     private fun layoutLogo() {
         val config = logoConfig ?: return
-        // Before the first layout the player view has no width, and the frame would be an empty
-        // rect at the origin — which once pinned the logo to the left edge and looked like a
-        // right/left mix-up. Wait for a measured view instead of guessing.
-        if (playerView.width <= 0 || playerView.height <= 0) {
+        // Before the first layout the parent has no width, and the frame would be an empty rect at
+        // the origin — which once pinned the logo to the left edge and looked like a right/left
+        // mix-up. Wait for a measured host instead of guessing.
+        val host = logo.parent as? View ?: return
+        if (host.width <= 0 || host.height <= 0) {
             if (isFinishing || isDestroyed) return
-            logo.post { layoutLogo() }
+            host.post { layoutLogo() }
             return
         }
         val placed = savedLogoRight?.let { config.copy(right = it) } ?: config
@@ -523,13 +564,13 @@ class ChannelActivity : Activity() {
             // those edges: a new episode at a different ratio moves the bars, not the brand.
             override fun onVideoSizeChanged(size: VideoSize) {
                 videoSize = size
-                layoutLogo()
+                placeLogo()
             }
 
             // Belt and braces: by the first frame the view is measured and the picture's rect is
             // final, so this is the call that cannot run too early.
             override fun onRenderedFirstFrame() {
-                layoutLogo()
+                placeLogo()
             }
         })
         return exo
@@ -1045,8 +1086,14 @@ class ChannelActivity : Activity() {
                     feedItems = emptyList()
                     fetchNews()
                 }
-                if (updated.ticker != before?.ticker || updated.showClock != before?.showClock) {
+                if (updated.ticker != before?.ticker ||
+                    updated.showClock != before?.showClock ||
+                    updated.episode != before?.episode
+                ) {
                     applyOverlays()
+                }
+                if (updated.episode != before?.episode) {
+                    updateEpisode(slots.getOrNull(onAirIndex))
                 }
             }
         }

@@ -64,14 +64,14 @@
       "id": "nelly",
       "name": "نيللي وشريهان",
       "logo": {
-        "url": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/covers/nelly.png",
+        "url": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/covers/nelly-2026-12.png",
         "anchor": "topRight",
         "right": 32,
         "top": 32,
         "size": 96,
         "onScreen": true
       },
-      "cover": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/covers/nelly.png",
+      "cover": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/covers/nelly-2026-12.png",
       "schedule": "https://raw.githubusercontent.com/qmsweb/mrowser/main/catalog/channels/nelly.json",
       "episode": true,
       "clock": false

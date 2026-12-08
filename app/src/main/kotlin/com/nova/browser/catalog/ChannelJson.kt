@@ -60,6 +60,18 @@ enum class LogoAnchor { TOP_RIGHT, TOP_LEFT, BOTTOM_RIGHT, BOTTOM_LEFT }
 
 data class ChannelCatalog(val channels: List<Channel>)
 
+/**
+ * True when two lineup entries paint the same channel: the artwork and scaling the player shows,
+ * plus the two overlays the activity can toggle. Programs and the ticker are not part of this
+ * comparison, so an edit to either of them never restarts the picture.
+ */
+fun sameConfig(a: Channel, b: Channel): Boolean =
+    a.logo == b.logo &&
+        a.cover == b.cover &&
+        a.fill == b.fill &&
+        a.showClock == b.showClock &&
+        a.episode == b.episode
+
 object ChannelJson {
 
     private const val MAX_CHANNELS = 40

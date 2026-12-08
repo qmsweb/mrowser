@@ -139,6 +139,8 @@
     <string name="channels_status_stale">%1$d قنوات · نسخة محفوظة من %2$s — تعذّر تحديث القائمة</string>
     <string name="channels_status_never">%1$d قنوات · لم تُحدَّث القائمة من الشبكة بعد</string>
     <string name="channel_loading">جارٍ تشغيل القناة…</string>
+    <!-- سطر صغير أثناء تبديل البرنامج: الصورة القديمة تبقى ظاهرة، ولا تظهر بطاقة التحميل. -->
+    <string name="channel_switching">جارٍ تجهيز البرنامج التالي…</string>
     <string name="channel_unavailable">تعذّر جلب قائمة القنوات.</string>
     <string name="channel_missing">لم تُحدَّد قناة.</string>
     <string name="channel_error">تعذّر تشغيل البث.</string>

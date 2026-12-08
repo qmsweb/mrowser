@@ -85,4 +85,31 @@ class ChannelLiveTest {
         assertEquals(0, ChannelLive.next(lineup, lineup.lastIndex))
         assertEquals(0, ChannelLive.next(emptyList(), 0))
     }
+
+    @Test fun `mid-programme the next clip and its wait are known`() {
+        // 02:00:00 is 3,600 s into the morning clip, which runs 7,200 s.
+        val next = ChannelLive.nextSlot(lineup, secondOfDay = 2 * 3600)!!
+        assertEquals("https://cdn.net/noon", next.slot.url)
+        assertEquals(2, next.index)
+        assertEquals(3600L, next.startsInSeconds)
+    }
+
+    @Test fun `one second before the boundary the next starts in one second`() {
+        val next = ChannelLive.nextSlot(lineup, secondOfDay = 3 * 3600 - 1)!!
+        assertEquals("https://cdn.net/noon", next.slot.url)
+        assertEquals(1L, next.startsInSeconds)
+    }
+
+    @Test fun `exactly on the boundary the clip just begun is on air`() {
+        val onAir = ChannelLive.playing(lineup, minuteOfDay = 3 * 60, secondOfMinute = 0)!!
+        assertEquals("https://cdn.net/noon", onAir.slot.url)
+        val next = ChannelLive.nextSlot(lineup, secondOfDay = 3 * 3600)!!
+        assertEquals("https://cdn.net/night", next.slot.url)
+        assertEquals(1800L, next.startsInSeconds)
+    }
+
+    @Test fun `a one-slot channel has nothing to prepare`() {
+        assertNull(ChannelLive.nextSlot(listOf(slot(0, 3600)), secondOfDay = 600))
+        assertNull(ChannelLive.nextSlot(emptyList(), secondOfDay = 600))
+    }
 }

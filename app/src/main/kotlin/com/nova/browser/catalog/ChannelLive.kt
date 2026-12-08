@@ -69,5 +69,27 @@ object ChannelLive {
     fun next(slots: List<ChannelSlot>, index: Int): Int =
         if (slots.isEmpty()) 0 else (index + 1) % slots.size
 
+    /** The programme after the one on air, and how long the channel has left on the current one. */
+    data class Next(val slot: ChannelSlot, val index: Int, val startsInSeconds: Long)
+
+    /**
+     * The clip that follows the one on air at [secondOfDay], with the seconds until it starts on the
+     * back-to-back timeline. Null for a lineup with fewer than two clips (there is no other
+     * programme to prepare) or an empty one.
+     *
+     * The clock is the only input: a caller can use this to start preparing the next programme
+     * before the boundary without reading the player's state.
+     */
+    fun nextSlot(slots: List<ChannelSlot>, secondOfDay: Int): Next? {
+        if (slots.size <= 1) return null
+        val now = secondOfDay.coerceIn(0, (SECONDS_PER_DAY - 1).toInt())
+        val playing = playing(slots, now / 60, now % 60) ?: return null
+        val index = next(slots, playing.index)
+        if (index == playing.index) return null
+        val remaining = slots[playing.index].seconds.coerceAtLeast(1).toLong() -
+            playing.offsetSeconds
+        return Next(slots[index], index, remaining.coerceAtLeast(0L))
+    }
+
     private const val SECONDS_PER_DAY = 86_400L
 }

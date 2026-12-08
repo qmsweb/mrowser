@@ -80,6 +80,7 @@ class ChannelActivity : Activity() {
     private lateinit var logo: AnimatedLogoView
     private lateinit var status: View
     private lateinit var statusText: TextView
+    private lateinit var statusLine: TextView
     private lateinit var logoHint: TextView
     private lateinit var retryButton: Button
     private lateinit var dimOverlay: DimOverlay
@@ -122,6 +123,9 @@ class ChannelActivity : Activity() {
     /** Manifests already resolved for a slot's page URL, and the one being resolved right now. */
     private val resolved = HashMap<String, String>()
     private var resolving: String? = null
+    /** The next slot being prepared early, so the boundary does not re-mint its stream. */
+    @Volatile
+    private var prefetchUrl: String? = null
     /** The player page already re-read once after a refused manifest, so a loop cannot form. */
     private var reResolved: String? = null
 
@@ -231,6 +235,8 @@ class ChannelActivity : Activity() {
         status = findViewById(R.id.channelStatus)
         statusText = findViewById(R.id.channelStatusText)
         statusText.typeface = Thmanyah.typeface(this, Thmanyah.WEIGHT_MEDIUM)
+        statusLine = findViewById(R.id.channelStatusLine)
+        statusLine.typeface = Thmanyah.typeface(this, Thmanyah.WEIGHT_MEDIUM)
         logoHint = findViewById(R.id.channelLogoHint)
         retryButton = findViewById(R.id.channelRetryButton)
         dimOverlay = findViewById(R.id.dimOverlay)
@@ -578,28 +584,96 @@ class ChannelActivity : Activity() {
 
     /** Puts the clip the clock says is on air on screen, at its own live offset. */
     private fun syncSchedule(force: Boolean = false) {
-        val exo = player ?: return
+        if (player == null) return
         if (slots.isEmpty()) {
             updateEpisode(null)
             return
         }
-        val now = Calendar.getInstance()
-        val minute = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE)
-        val onAir = ChannelLive.playing(slots, minute, now.get(Calendar.SECOND)) ?: run {
+        val second = secondOfDay()
+        val onAir = ChannelLive.playing(slots, second / 60, second % 60) ?: run {
             updateEpisode(null)
             return
         }
         val slot = onAir.slot
+        val next = ChannelLive.nextSlot(slots, second)
+        // Only the on-air and next streams can be used again: a map that grew with every passed
+        // programme would keep every signed URL of the day in memory for nothing.
+        pruneResolved(slot, next?.slot)
         updateEpisode(slot)
         // A refresh that kept the same clip on air must not restart it, even when the schedule
         // moved that clip to another slot or edited its neighbours.
         if (!force && ChannelLive.keepsPlaying(onAirUrl, onAir)) {
             onAirIndex = onAir.index
+            prefetchIfDue(next)
             return
         }
         onAirIndex = onAir.index
         onAirUrl = slot.url
         playSlot(slot, onAir.offsetSeconds)
+        prefetchIfDue(next)
+    }
+
+    /**
+     * Keeps only the streams still usable: the one on air and the next one being prepared. Every
+     * other entry is a signed URL for a programme the clock has passed.
+     */
+    private fun pruneResolved(onAir: ChannelSlot, next: ChannelSlot?) {
+        val keep = HashSet<String>(4)
+        keep += onAir.url
+        if (next != null) keep += next.url
+        resolved.keys.retainAll(keep)
+        fromMetadata.retainAll(keep)
+        if (headersByUrl.isNotEmpty()) {
+            headersByUrl.keys.retainAll(resolved.values.toHashSet())
+        }
+        // A prefetch the schedule has moved away from must stop being "wanted" on the next lap of
+        // its walk, so a background thread cannot keep working for a slot the clock has passed.
+        val prefetch = prefetchUrl
+        if (prefetch != null && prefetch != onAir.url && prefetch != next?.url) {
+            prefetchUrl = null
+        }
+    }
+
+    /**
+     * Starts preparing the next programme once its boundary is [PREFETCH_SECONDS] away, through the
+     * same page-walk the channel already uses. The result lands in [resolved] exactly as a normal
+     * resolution does, so the boundary can switch without a single network round trip.
+     */
+    private fun prefetchIfDue(next: ChannelLive.Next?) {
+        if (next == null || pageMode || stopped) return
+        if (next.startsInSeconds > PREFETCH_SECONDS) return
+        // One resolution at a time; the ticker asks again a second later.
+        if (resolving != null) return
+        val slot = next.slot
+        if (resolved.containsKey(slot.url)) return
+        val videoId = DailymotionLink.videoId(slot.url)
+        val serverPage = ServerPageLink.isServerPage(slot.url)
+        // A direct media URL needs no resolution: playSlot starts it with no network work.
+        if (videoId == null && !LiiiLink.isPlayerPage(slot.url) && !serverPage) return
+        // The browser path needs the overlay WebView, which only the on-air slot may drive.
+        if (videoId != null && browserOnly) return
+        prefetchUrl = slot.url
+        when {
+            videoId != null -> resolveMetadata(slot, videoId, 0L)
+            serverPage -> resolveServerPage(slot, 0L)
+            else -> resolvePlayerPage(slot, 0L)
+        }
+    }
+
+    /** True while [slot] is still the programme on air or the one being prepared for the boundary. */
+    private fun wanted(slot: ChannelSlot): Boolean =
+        !stopped && !isFinishing && !isDestroyed &&
+            (onAirUrl == slot.url || prefetchUrl == slot.url)
+
+    private fun clearPrefetch(slot: ChannelSlot) {
+        if (prefetchUrl == slot.url) prefetchUrl = null
+    }
+
+    /** True when a picture is already up, so a programme change must not cover it with a card. */
+    private fun pictureOnScreen(): Boolean {
+        val exo = player ?: return false
+        return !pageMode && exo.currentMediaItem != null && exo.playerError == null &&
+            status.visibility != View.VISIBLE
     }
 
     /** Shows the on-air slot's own title, but only for a channel that asked for the chip. */
@@ -633,8 +707,24 @@ class ChannelActivity : Activity() {
             return
         }
         resolved[slot.url]?.let { start(it, offsetSeconds); return }
-        if (resolving == slot.url) return
-        showStatus(getString(R.string.channel_loading))
+        if (resolving == slot.url) {
+            // A prefetch is already minting this programme: keep the old picture and wait for it.
+            if (pictureOnScreen()) {
+                showStatusLine(getString(R.string.channel_switching))
+            } else {
+                hideStatusLine()
+                showStatus(getString(R.string.channel_loading))
+            }
+            return
+        }
+        if (pictureOnScreen()) {
+            // A picture is already on screen, so this is a programme change, not a channel start:
+            // leave it playing and only say that the next one is being prepared.
+            showStatusLine(getString(R.string.channel_switching))
+        } else {
+            hideStatusLine()
+            showStatus(getString(R.string.channel_loading))
+        }
         if (videoId == null) {
             if (serverPage) resolveServerPage(slot, offsetSeconds) else resolvePlayerPage(slot, offsetSeconds)
             return
@@ -643,6 +733,11 @@ class ChannelActivity : Activity() {
             resolveInBrowser(slot, videoId, offsetSeconds)
             return
         }
+        resolveMetadata(slot, videoId, offsetSeconds)
+    }
+
+    /** Fetches a Dailymotion watch page's signed manifest off the UI thread and plays it. */
+    private fun resolveMetadata(slot: ChannelSlot, videoId: String, offsetSeconds: Long) {
         val executor = io ?: return
         resolving = slot.url
         executor.execute {
@@ -651,6 +746,7 @@ class ChannelActivity : Activity() {
                     ?.let(DailymotionLink::playableUrl)
                 handler.post {
                     resolving = null
+                    clearPrefetch(slot)
                     if (isFinishing || isDestroyed) return@post
                     if (stream == null) {
                         if (onAirUrl == slot.url) showStatus(getString(R.string.channel_error_meta), retry = true)
@@ -681,6 +777,7 @@ class ChannelActivity : Activity() {
                 val stream = ChannelFetcher.fetch(slot.url)?.let(LiiiLink::streamFromHtml)
                 handler.post {
                     resolving = null
+                    clearPrefetch(slot)
                     if (isFinishing || isDestroyed) return@post
                     if (stream == null) {
                         if (onAirUrl == slot.url) {
@@ -716,7 +813,9 @@ class ChannelActivity : Activity() {
             runCatching {
                 var stream: String? = null
                 var source: String? = null
-                val page = if (stopped || onAirUrl != slot.url) {
+                // A prefetched slot is not on air yet, so the walk follows whichever slot is still
+                // wanted: the one being watched, or the next one being prepared.
+                val page = if (!wanted(slot)) {
                     null
                 } else {
                     ChannelFetcher.fetchPage(slot.url)
@@ -727,7 +826,7 @@ class ChannelActivity : Activity() {
                     // before it fails, so it goes last: the page's own order is kept for the rest.
                     .let { list -> list.filterNot { isLiiivideo(it) } + list.filter { isLiiivideo(it) } }
                 for (candidate in candidates) {
-                    if (stopped || onAirUrl != slot.url) break
+                    if (!wanted(slot)) break
                     val found = if (VidaraLink.isPlayerPage(candidate)) {
                         streamFromVidara(candidate)
                     } else {
@@ -745,6 +844,7 @@ class ChannelActivity : Activity() {
                 }
                 handler.post {
                     resolving = null
+                    clearPrefetch(slot)
                     if (stopped || isFinishing || isDestroyed) return@post
                     val found = stream
                     val from = source
@@ -808,6 +908,7 @@ class ChannelActivity : Activity() {
         Log.e(TAG, "channel work failed for ${slot.url}", error)
         handler.post {
             resolving = null
+            clearPrefetch(slot)
             if (isFinishing || isDestroyed) return@post
             if (onAirUrl == slot.url) {
                 showStatus(
@@ -884,6 +985,7 @@ class ChannelActivity : Activity() {
     @android.annotation.SuppressLint("SetJavaScriptEnabled")
     private fun playInPage(slot: ChannelSlot, offsetSeconds: Long) {
         status.visibility = View.GONE
+        hideStatusLine()
         player?.pause()
         playerView.visibility = View.INVISIBLE
         val root = findViewById<FrameLayout>(R.id.channelRoot)
@@ -1056,6 +1158,9 @@ class ChannelActivity : Activity() {
     private fun start(url: String, offsetSeconds: Long) {
         playingUrl = url
         streamHeaders = headersByUrl[url].orEmpty()
+        // The new programme is up: the boundary's little line has done its job.
+        hideStatusLine()
+        status.visibility = View.GONE
         val exo = player ?: return
         val item = MediaItem.Builder().setUri(url).build()
         exo.setMediaItem(item, offsetSeconds * 1000L)
@@ -1196,6 +1301,7 @@ class ChannelActivity : Activity() {
     }
 
     private fun showStatus(message: String, retry: Boolean = false) {
+        hideStatusLine()
         statusText.text = message
         status.visibility = View.VISIBLE
         retryButton.visibility = if (retry) View.VISIBLE else View.GONE
@@ -1206,6 +1312,16 @@ class ChannelActivity : Activity() {
             showHud(findViewById(R.id.channelRoot))
             updateHud(null)
         }
+    }
+
+    /** The boundary's quiet message: it sits over the old picture without covering it. */
+    private fun showStatusLine(message: String) {
+        statusLine.text = message
+        statusLine.visibility = View.VISIBLE
+    }
+
+    private fun hideStatusLine() {
+        statusLine.visibility = View.GONE
     }
 
     /** A broadcast has no timeline: the seek keys do nothing, and BACK leaves the channel. */
@@ -1377,6 +1493,12 @@ class ChannelActivity : Activity() {
         """.trimIndent()
         private const val PAGE_SEEK_TRIES = 15
         private const val TICK_MS = 1_000L
+
+        /**
+         * How early the next programme is minted: a page walk takes seconds and the signed URLs
+         * live for hours, so three minutes is comfortably ahead without holding stale links.
+         */
+        private const val PREFETCH_SECONDS = 180L
 
         /** A blocked alternative server must cost one short timeout, not the whole programme. */
         private const val SERVER_CANDIDATE_TIMEOUT_MS = 4_000
